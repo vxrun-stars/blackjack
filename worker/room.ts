@@ -32,6 +32,7 @@ import {
   type Side,
   type TableView,
 } from '../shared/protocol'
+import type { Delta } from '../shared/rewards'
 import type { Env } from './index'
 
 /** Rythme du croupier, en millisecondes. */
@@ -65,7 +66,7 @@ interface Payout {
   id: string
   key: string
   amount: number
-  delta?: { hands: number; wins: number; blackjacks: number; net: number }
+  delta?: Delta
 }
 
 interface State {
@@ -509,6 +510,7 @@ export class Room extends DurableObject<Env> {
     const s = this.s!
     const bankBJ = s.dealer.length === 2 && total(s.dealer).value === 21
     let house = 0
+    const friend = this.playing().length + (s.bank ? 1 : 0) > 1
     for (const x of this.playing()) {
       let back = 0
       let staked = x.insurance ?? 0
@@ -530,6 +532,9 @@ export class Room extends DurableObject<Env> {
           wins: x.hands.filter((h) => h.outcome === 'win' || h.outcome === 'blackjack').length,
           blackjacks: x.hands.filter((h) => h.outcome === 'blackjack').length,
           net: back - staked + sideBack(x) - x.side.pairs - x.side.trio,
+          doubles: x.hands.filter((h) => h.doubled && h.outcome === 'win').length,
+          sides: x.sideWin?.pairs || x.sideWin?.trio ? 1 : 0,
+          friend,
         },
       })
     }
@@ -541,7 +546,7 @@ export class Room extends DurableObject<Env> {
         id: s.bank,
         key: `${s.code}-bank-${s.dealer[0]!.id}-${s.round}`,
         amount: s.bankNet,
-        delta: { hands: 1, wins: house > 0 ? 1 : 0, blackjacks: bankBJ ? 1 : 0, net: s.bankNet },
+        delta: { hands: 1, wins: house > 0 ? 1 : 0, blackjacks: bankBJ ? 1 : 0, net: s.bankNet, friend },
       })
     }
     s.phase = 'payout'

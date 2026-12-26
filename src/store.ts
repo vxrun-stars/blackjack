@@ -1,5 +1,6 @@
 import { useEffect, useReducer } from 'preact/hooks'
-import type { Back, ChatLine, MeIn, MeOut, MeView, Mode, Person, RoomIn, RoomOut, TableView } from '../shared/protocol'
+import type { Action } from '../shared/engine'
+import type { Back, ChatLine, MeIn, MeOut, MeView, Mode, Person, Providers, RoomIn, RoomOut, TableView } from '../shared/protocol'
 import { WELCOME_GIFT } from '../shared/protocol'
 import { play } from './sound'
 
@@ -9,6 +10,8 @@ export interface Prefs {
   felt: 'nuit' | 'vert' | 'bleu' | 'bordeaux' | 'ardoise'
   turbo: boolean
   back: Back
+  /** On n'a proposé les notifications qu'une fois. */
+  pushAsked: boolean
 }
 
 export interface Toast {
@@ -33,6 +36,9 @@ interface State {
   invite: { from: Person; room: string } | null
   toasts: Toast[]
   prefs: Prefs
+  spin: { slot: number } | null
+  answered: { right: boolean; best: Action; gain: number | null } | null
+  pushHere: boolean
 }
 
 const load = <T,>(key: string, fallback: T): T => {
@@ -58,7 +64,10 @@ export const state: State = {
   reactions: [],
   invite: null,
   toasts: [],
-  prefs: load<Prefs>('banco.prefs', { sound: true, advice: false, felt: 'nuit', turbo: false, back: 'rouge' }),
+  spin: null,
+  answered: null,
+  pushHere: false,
+  prefs: load<Prefs>('banco.prefs', { sound: true, advice: false, felt: 'nuit', turbo: false, back: 'rouge', pushAsked: false }),
 }
 
 const listeners = new Set<() => void>()
@@ -92,7 +101,7 @@ export function toast(text: string, tone?: 'ok' | 'error') {
 
 const credentials = () => (state.account ? `${state.account.id}.${state.account.secret}` : '')
 
-async function api<T>(path: string, method = 'GET', body?: unknown, auth = credentials()): Promise<T> {
+export async function api<T>(path: string, method = 'GET', body?: unknown, auth = credentials()): Promise<T> {
   let res: Response
   try {
     res = await fetch(`/api/${path}`, {
@@ -116,10 +125,23 @@ function enter(account: { id: string; secret: string }) {
   meSocket.open('me')
 }
 
-export async function signup(name: string, color: string, invite: string) {
-  const { sponsor, ...account } = await api<{ id: string; secret: string; sponsor: string | null }>('signup', 'POST', { name, color, invite })
+export async function signup(name: string, color: string, invite: string, ticket?: string) {
+  const { sponsor, ...account } = await api<{ id: string; secret: string; sponsor: string | null }>('signup', 'POST', { name, color, invite, ticket })
   enter(account)
   if (sponsor) toast(`${sponsor} t’offre ${WELCOME_GIFT} jetons de bienvenue`, 'ok')
+}
+
+export const providers = () => api<Providers>('auth')
+export const mailCode = (email: string) => api('auth/mail', 'POST', { email })
+export const checkMail = async (email: string, code: string) => (await api<{ ticket: string }>('auth/mail/check', 'POST', { email, code })).ticket
+
+/** Échange une connexion vérifiée : entre dans le compte, le relie à celui déjà ouvert, ou dit qu'il est à créer. */
+export async function finish(ticket: string): Promise<'fresh' | 'in'> {
+  const r = await api<{ fresh?: true; linked?: string; id: string; secret: string }>('auth/finish', 'POST', { ticket })
+  if (r.fresh) return 'fresh'
+  if (r.linked) toast('C’est relié à ton compte.', 'ok')
+  else enter({ id: r.id, secret: r.secret })
+  return 'in'
 }
 
 export async function recover(code: string) {
@@ -245,9 +267,22 @@ async function checkAccount() {
   }
 }
 
+let spinning = false
+let held: MeView | null = null
 const meSocket = new Live<MeIn, MeOut>(
   (m) => {
-    if (m.t === 'me') set({ me: m.me })
+    // Le solde ne bouge qu'une fois la roue arrêtée.
+    if (m.t === 'me') spinning ? (held = m.me) : set({ me: m.me })
+    if (m.t === 'spun') {
+      spinning = true
+      set({ spin: { slot: m.slot } })
+      setTimeout(() => {
+        spinning = false
+        if (held && state.account) set({ me: held })
+        held = null
+      }, 4700)
+    }
+    if (m.t === 'answered') set({ answered: { right: m.right, best: m.best, gain: m.gain } })
     if (m.t === 'toast') toast(m.text, m.tone)
     if (m.t === 'invited' && m.room !== state.room) {
       set({ invite: { from: m.from, room: m.room } })

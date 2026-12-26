@@ -1,8 +1,9 @@
 import { useState } from 'preact/hooks'
-import { cleanCode, DAILY_BONUS, MIN_BET, REFILL, SPONSOR_GIFT, type Mode } from '../shared/protocol'
+import { cleanCode, MIN_BET, SPONSOR_GIFT, type Mode } from '../shared/protocol'
 import { Face } from './cards'
 import { inviteFriend } from './friends'
-import { createRoom, findRoom, tell, toast, useStore } from './store'
+import { Rewards } from './rewards'
+import { createRoom, findRoom, toast, useStore } from './store'
 import { Avatar, BotIcon, Button, ChipDot, CodeInput, Count, fmt, Icon, Logo, Sheet } from './ui'
 
 export function JoinSheet({ onClose }: { onClose: () => void }) {
@@ -56,6 +57,8 @@ export function Home({ goFriends }: { goFriends: () => void }) {
         <span class="balance"><ChipDot />{me ? <Count value={me.chips} /> : '…'}</span>
       </header>
 
+      {me && me.chips < MIN_BET && <Rewards />}
+
       <section class="hero">
         <div class="fan" aria-hidden="true">
           <div><Face r="Q" s="h" /></div>
@@ -74,19 +77,7 @@ export function Home({ goFriends }: { goFriends: () => void }) {
         <Button class="big ghost" onClick={() => setJoining(true)}>Rejoindre avec un code</Button>
       </section>
 
-      {me && me.chips < MIN_BET ? (
-        <button type="button" class="row-card" onClick={() => tell({ t: 'refill' })}>
-          <ChipDot />
-          <span><b>Plus de jetons ?</b><small>On te remet {fmt(REFILL)} pour repartir</small></span>
-          <em>Prendre</em>
-        </button>
-      ) : me?.dailyReady ? (
-        <button type="button" class="row-card" onClick={() => tell({ t: 'daily' })}>
-          <ChipDot />
-          <span><b>Tes jetons du jour</b><small>{fmt(DAILY_BONUS)} offerts, chaque jour</small></span>
-          <em>Prendre</em>
-        </button>
-      ) : null}
+      {me && me.chips >= MIN_BET && <Rewards />}
 
       {me && (
         <button type="button" class="row-card gift" onClick={() => inviteFriend(me.id)}>

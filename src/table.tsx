@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { PAIRS_PAY, total, TRIO_PAY, type Action, type Card, type SideWin } from '../shared/engine'
 import {
-  CHIPS, duelMax, MAX_BET, MAX_SEATS, MAX_SIDE, MIN_BET, REACTIONS, REFILL,
+  CHIPS, duelMax, MAX_BET, MAX_SEATS, MAX_SIDE, MIN_BET, REACTIONS,
   type CardView, type HandView, type SeatView, type Side, type TableView,
 } from '../shared/protocol'
 import { Chip, forgetPlaces, PlayingCard, setChipOrigin, Stack, toChips } from './cards'
@@ -521,7 +521,7 @@ export function Table() {
           </div>
         )}
         {broke ? (
-          <Button class="big hot" onClick={() => { tell({ t: 'refill' }); leaveRoom() }}>Reprendre {fmt(REFILL)} jetons</Button>
+          <Button class="big hot" onClick={leaveRoom}>Regagner des jetons</Button>
         ) : (
           <div class={`bet-row ${betting || again ? '' : 'idle'}`}>
             <div class="amount">

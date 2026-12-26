@@ -7,6 +7,7 @@ import { Home } from './home'
 import { Install, needsInstall } from './install'
 import { Profile } from './profile'
 import { unlockSound } from './sound'
+import { readPush } from './push'
 import { findRoom, joinRoom, set, start, tell, toast, useStore } from './store'
 import './styles.css'
 import { Table } from './table'
@@ -63,6 +64,7 @@ function App() {
           <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>
             <TabIcon name={id} />
             {label}
+            {id === 'play' && !!s.me && (s.me.wheelReady || s.me.missions.some((m) => !m.claimed && m.done >= m.goal)) && <b class="badge tiny" />}
             {id === 'friends' && !!s.me?.incoming.length && <b class="badge">{s.me.incoming.length}</b>}
           </button>
         ))}
@@ -103,4 +105,4 @@ render(
   document.getElementById('app')!,
 )
 
-if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register('/sw.js')
+if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register('/sw.js').then(readPush)

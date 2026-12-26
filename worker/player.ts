@@ -2,9 +2,7 @@ import { DurableObject } from 'cloudflare:workers'
 import {
   BACKS,
   cleanCode,
-  DAILY_BONUS,
   MIN_BET,
-  REFILL,
   SPONSOR_GIFT,
   SPONSOR_HANDS,
   START_CHIPS,
@@ -12,9 +10,16 @@ import {
   type MeOut,
   type MeView,
   type Person,
+  type PushSub,
   type Stats,
   WELCOME_GIFT,
 } from '../shared/protocol'
+import {
+  dayOf, missionsFor, newQuiz, nextNudge, NUDGES_PER_DAY, QUIZ_AGAIN, QUIZ_GAIN, QUIZ_SIZE, questionBest, questionMoves, quizReady, WHEEL,
+  type Delta, type NudgeState, type Question,
+} from '../shared/rewards'
+import { randomInt } from '../shared/engine'
+import { PushGone, pushAllowed, sendPush } from './push'
 import { cleanColor, cleanName, randomCode, type Env } from './index'
 
 /** Extension propre à Workers, masquée par les types du DOM partagés avec l'app. */
@@ -30,7 +35,15 @@ interface Account {
   color: string
   chips: number
   stats: Stats
+  /** Jour du dernier tour de roue (s'appelait « bonus du jour » avant). */
   daily: string
+  missions: { day: string; progress: Record<string, number>; claimed: string[] }
+  quiz: { at: number; now: { list: Question[]; i: number; right: number } | null }
+  subs: PushSub[]
+  nudge: Omit<NudgeState, 'chips' | 'wheel' | 'quizAt'>
+  /** Adresse du site, exigée par les services de notification. */
+  origin: string
+  logins: string[]
   room: string | null
   friends: Record<string, Person>
   incoming: Record<string, Person>
@@ -44,7 +57,16 @@ interface Account {
   referrals: Record<string, boolean>
 }
 
-const today = () => new Date().toLocaleDateString('fr-CA', { timeZone: 'Europe/Paris' })
+const today = () => dayOf(Date.now())
+const fresh = () => ({
+  missions: { day: '', progress: {}, claimed: [] },
+  quiz: { at: 0, now: null },
+  subs: [],
+  nudge: { seen: Date.now(), last: 0, sentToday: 0, ignored: 0, brokeSent: false },
+  origin: '',
+  logins: [],
+})
+const MAX_SUBS = 5
 
 /** Un objet par joueur : son compte, ses jetons, ses amis et sa présence. */
 export class Player extends DurableObject<Env> {
@@ -53,17 +75,19 @@ export class Player extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
     const saved = ctx.storage.kv.get<Account>('account')
-    // Les comptes créés avant le parrainage n'ont pas ces champs.
-    this.me = saved ? { ...saved, sponsor: saved.sponsor ?? null, sponsorPaid: saved.sponsorPaid ?? false, referrals: saved.referrals ?? {} } : null
+    // Les comptes plus anciens n'ont pas tous les champs.
+    this.me = saved ? { ...fresh(), ...saved, sponsor: saved.sponsor ?? null, sponsorPaid: saved.sponsorPaid ?? false, referrals: saved.referrals ?? {} } : null
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
   }
 
   // ————— Appelé par le Worker et par les tables —————
 
-  create(id: string, name: string, color: string, sponsor: Person | null = null): string | null {
+  create(id: string, name: string, color: string, sponsor: Person | null = null, logins: string[] = []): string | null {
     if (this.me) return null
     const secret = randomCode(16)
     this.me = {
+      ...fresh(),
+      logins,
       id,
       secret,
       name,
@@ -84,6 +108,18 @@ export class Player extends DurableObject<Env> {
     return secret
   }
 
+  /** Réservé au Worker, une fois l'identité vérifiée par mail. */
+  credentials(): { id: string; secret: string } | null {
+    return this.me && { id: this.me.id, secret: this.me.secret }
+  }
+
+  linked(label: string): void {
+    if (!this.me || this.me.logins.includes(label)) return
+    this.me.logins.push(label)
+    this.save()
+    this.push()
+  }
+
   login(secret: string): Person | null {
     if (!this.me) return null
     const a = new TextEncoder().encode(secret)
@@ -100,7 +136,7 @@ export class Player extends DurableObject<Env> {
     return this.me.chips
   }
 
-  credit(key: string, amount: number, delta?: { hands: number; wins: number; blackjacks: number; net: number }): number {
+  credit(key: string, amount: number, delta?: Delta): number {
     if (!this.me) return 0
     if (this.me.paid.includes(key)) return this.me.chips
     this.me.paid = [...this.me.paid, key].slice(-30)
@@ -112,9 +148,12 @@ export class Player extends DurableObject<Env> {
       s.wins += delta.wins
       s.blackjacks += delta.blackjacks
       s.best = Math.max(s.best, delta.net)
+      this.progress(delta)
     }
     this.save()
     if (this.me.sponsor && !this.me.sponsorPaid && this.me.stats.hands >= SPONSOR_HANDS) this.ctx.waitUntil(this.thankSponsor())
+    // La main s'est finie sans lui : il est peut-être à sec.
+    if (delta && this.me.subs.length && !this.online()) this.ctx.waitUntil(this.plan())
     this.push()
     return this.me.chips
   }
@@ -126,6 +165,83 @@ export class Player extends DurableObject<Env> {
     this.me.room = inside ? code : null
     this.save()
     await this.tellFriends()
+  }
+
+  // ————— Roue, missions, défi —————
+
+  /** Au changement de jour, ce qui était gagné mais pas encore pris est versé d'office. */
+  private missionDay() {
+    const me = this.me!
+    const day = today()
+    if (me.missions.day !== day) {
+      if (me.missions.day)
+        for (const m of missionsFor(me.id, me.missions.day))
+          if ((me.missions.progress[m.id] ?? 0) >= m.goal && !me.missions.claimed.includes(m.id)) me.chips += m.gain
+      me.missions = { day, progress: {}, claimed: [] }
+      this.save()
+    }
+    return missionsFor(me.id, day)
+  }
+
+  private progress(delta: Delta) {
+    const list = this.missionDay()
+    const { progress } = this.me!.missions
+    for (const m of list) {
+      const before = progress[m.id] ?? 0
+      progress[m.id] = Math.min(m.goal, before + m.count(delta))
+      if (before < m.goal && progress[m.id] === m.goal) this.send({ t: 'toast', tone: 'ok', text: `Mission réussie : ${m.gain} jetons à récupérer` })
+    }
+  }
+
+  // ————— Notifications —————
+
+  private nudgeState = (): NudgeState => ({ ...this.me!.nudge, chips: this.me!.chips, wheel: this.me!.daily, quizAt: this.me!.quiz.at })
+
+  /** Règle le réveil sur la prochaine notification utile, ou l'enlève s'il n'y en a pas. */
+  private async plan() {
+    if (!this.me?.subs.length) return this.ctx.storage.deleteAlarm()
+    const next = nextNudge(this.nudgeState(), Date.now())
+    if (next) await this.ctx.storage.setAlarm(next.at)
+    else await this.ctx.storage.deleteAlarm()
+  }
+
+  private async visit() {
+    Object.assign(this.me!.nudge, { seen: Date.now(), ignored: 0, brokeSent: false })
+    this.save()
+    await this.plan()
+  }
+
+  override async alarm(): Promise<void> {
+    const me = this.me
+    if (!me?.subs.length) return
+    // Dans l'app, il voit déjà tout : la fermeture reprogrammera.
+    if (this.online()) return
+    const now = Date.now()
+    const next = nextNudge(this.nudgeState(), now)
+    if (!next || next.at > now + 60_000) return this.plan()
+    const n = me.nudge
+    n.sentToday = n.last && dayOf(n.last) === dayOf(now) ? Math.min(n.sentToday + 1, NUDGES_PER_DAY) : 1
+    n.last = now
+    n.ignored++
+    if (next.kind === 'broke') n.brokeSent = true
+    this.save()
+    const text =
+      next.kind === 'wheel'
+        ? { title: 'Ta roue t’attend', body: `Un tour offert, jusqu’à ${Math.max(...WHEEL)} jetons.` }
+        : me.daily !== today()
+          ? { title: 'De quoi te refaire', body: 'La roue du jour te remet des jetons. Un tour et tu es de retour à la table.' }
+          : { title: 'Un nouveau défi est prêt', body: `Cinq mains à deviner, jusqu’à ${QUIZ_SIZE * QUIZ_GAIN} jetons pour repartir.` }
+    const vapid = await this.env.LOGINS.getByName('vapid').vapid()
+    await Promise.all(
+      me.subs.map((sub) =>
+        sendPush(sub, text, vapid, me.origin).catch((e) => {
+          if (e instanceof PushGone) me.subs = me.subs.filter((x) => x !== sub)
+          else console.error('push', e)
+        }),
+      ),
+    )
+    this.save()
+    await this.plan()
   }
 
   // ————— Parrainage —————
@@ -223,12 +339,13 @@ export class Player extends DurableObject<Env> {
 
   // ————— Connexion de l'app —————
 
-  async fetch(): Promise<Response> {
+  async fetch(req: Request): Promise<Response> {
+    if (this.me) this.me.origin = new URL(req.url).origin
     const { 0: client, 1: server } = new WebSocketPair()
     this.ctx.acceptWebSocket(server)
     const first = this.ctx.getWebSockets().length === 1
     this.push()
-    this.ctx.waitUntil(Promise.all([this.refresh(), first ? this.tellFriends() : null]))
+    this.ctx.waitUntil(Promise.all([this.refresh(), this.visit(), first ? this.tellFriends() : null]))
     return new Response(null, { status: 101, webSocket: client, headers: { 'Sec-WebSocket-Protocol': 'banco' } })
   }
 
@@ -254,18 +371,62 @@ export class Player extends DurableObject<Env> {
         this.push()
         return this.tellFriends()
       }
-      case 'daily':
-        if (me.daily === today()) return say('Déjà récupéré. Reviens demain !')
+      case 'spin': {
+        if (me.daily === today()) return say('Déjà tournée. Reviens demain !')
+        const slot = randomInt(WHEEL.length)
         me.daily = today()
-        me.chips += DAILY_BONUS
+        me.chips += WHEEL[slot]!
+        this.save()
+        this.send({ t: 'spun', slot })
+        return this.push()
+      }
+      case 'claim': {
+        const mission = this.missionDay().find((x) => x.id === m.mission)
+        const { progress, claimed } = me.missions
+        if (!mission || claimed.includes(mission.id) || (progress[mission.id] ?? 0) < mission.goal) return
+        claimed.push(mission.id)
+        me.chips += mission.gain
         this.save()
         return this.push()
-      case 'refill':
-        if (me.chips >= MIN_BET) return
-        me.chips += REFILL
+      }
+      case 'quiz':
+        if (me.quiz.now || !quizReady(Date.now(), me.chips, me.quiz.at)) return this.push()
+        me.quiz.now = { list: newQuiz(), i: 0, right: 0 }
+        this.save()
+        return this.push()
+      case 'answer': {
+        const q = me.quiz.now
+        if (!q) return
+        const question = q.list[q.i]!
+        if (!questionMoves(question).includes(m.a)) return
+        const best = questionBest(question)
+        if (m.a === best) q.right++
+        q.i++
+        let gain: number | null = null
+        if (q.i === q.list.length) {
+          // Au moins de quoi se rasseoir, même avec tout faux.
+          gain = Math.max(1, q.right) * QUIZ_GAIN
+          me.chips += gain
+          me.quiz = { at: Date.now(), now: null }
+        }
+        this.save()
+        this.send({ t: 'answered', right: m.a === best, best, gain })
+        return this.push()
+      }
+      case 'push': {
+        const { endpoint, p256dh, auth } = m.sub ?? {}
+        if (![endpoint, p256dh, auth].every((x) => typeof x === 'string') || !pushAllowed(endpoint))
+          return say('Ce navigateur ne permet pas les notifications.', 'error')
+        me.subs = [...me.subs.filter((x) => x.endpoint !== endpoint), { endpoint, p256dh, auth }].slice(-MAX_SUBS)
         this.save()
         this.push()
-        return say('On t’a remis des jetons. Bonne chance !', 'ok')
+        return this.plan()
+      }
+      case 'unpush':
+        me.subs = me.subs.filter((x) => x.endpoint !== m.endpoint)
+        this.save()
+        this.push()
+        return this.plan()
       case 'refresh':
         return this.refresh()
       case 'add': {
@@ -303,7 +464,10 @@ export class Player extends DurableObject<Env> {
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
-    if (!this.online(ws)) await this.tellFriends(ws)
+    if (this.online(ws) || !this.me) return
+    this.me.nudge.seen = Date.now()
+    this.save()
+    await Promise.all([this.tellFriends(ws), this.plan()])
   }
 
   webSocketError(ws: WebSocket): Promise<void> {
@@ -349,7 +513,10 @@ export class Player extends DurableObject<Env> {
   }
 
   private push() {
+    const missions = this.missionDay()
     const m = this.me!
+    const q = m.quiz.now
+    const ready = !!q || quizReady(Date.now(), m.chips, m.quiz.at)
     const list = (o: Record<string, Person>) => Object.values(o).sort((a, b) => a.name.localeCompare(b.name, 'fr'))
     const me: MeView = {
       id: m.id,
@@ -357,7 +524,15 @@ export class Player extends DurableObject<Env> {
       color: m.color,
       chips: m.chips,
       stats: m.stats,
-      dailyReady: m.daily !== today(),
+      wheelReady: m.daily !== today(),
+      missions: missions.map(({ id, label, goal, gain }) => ({ id, label, goal, gain, done: m.missions.progress[id] ?? 0, claimed: m.missions.claimed.includes(id) })),
+      quiz: {
+        ready,
+        at: !ready && m.chips < MIN_BET ? m.quiz.at + QUIZ_AGAIN : null,
+        now: q && { i: q.i, right: q.right, cards: q.list[q.i]!.cards, up: q.list[q.i]!.up, moves: questionMoves(q.list[q.i]!) },
+      },
+      push: m.subs.length > 0,
+      logins: m.logins,
       referred: Object.keys(m.referrals).length,
       referrals: this.referralCount(),
       friends: list(m.friends),

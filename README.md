@@ -5,6 +5,10 @@ Le blackjack entre amis, en web app à installer sur l’écran d’accueil. En 
 - **Contre le bot**, seul ou jusqu’à 5 joueurs, avec un code de 5 caractères ou un lien
 - **En duel contre un ami** : chacun tient la banque à son tour
 - **Mises annexes** : Paires (25, 12, 6 pour 1) et 21+3 (100, 40, 30, 10, 5 pour 1)
+- **Un seul solde** de jetons, le même contre le bot et contre les amis
+- **Se refaire** : une roue par jour, trois missions, et un défi qui se joue même à zéro jeton
+- **Notifications** : deux par jour au plus, jamais la nuit, plus rien après trois restées sans suite
+- **Connexion par mail** avec un code, si l’envoi est réglé (voir plus bas)
 - **Parrainage** : 500 jetons pour le filleul, 1 000 pour le parrain après 5 mains, dos de cartes à débloquer
 - **Amis** : code ami, demandes, présence, invitations, classement
 - **Discussion** et réactions à la table
@@ -36,3 +40,10 @@ npm run deploy            # mise en ligne sur Cloudflare
 L’adresse de l’image d’aperçu des liens est dans `index.html` (`og:image`) : à changer avec le nom de domaine.
 
 Figures des cartes : [Dmitry Fomin](https://commons.wikimedia.org/wiki/Category:SVG_English_pattern_playing_cards), domaine public (CC0). Sons des cartes et des jetons : [Kenney](https://kenney.nl), pack Casino Audio (CC0). Police : Bricolage Grotesque (OFL).
+
+## Activer la connexion par mail
+
+1. Dans Cloudflare, activer l’envoi de mails pour un domaine (Email Service). Écrire à n’importe quelle adresse demande l’offre Workers payante.
+2. Ajouter au Worker le secret `MAIL_FROM`, par exemple `banco@mail.mondomaine.fr`.
+
+Sans `MAIL_FROM`, on entre avec un simple pseudo. Dès qu’il est posé, un nouveau compte demande une adresse vérifiée ; les comptes existants peuvent relier la leur dans Profil.

@@ -6,8 +6,6 @@ export const MAX_BET = 5000
 export const MAX_SIDE = 1000
 export const MAX_SEATS = 5
 export const START_CHIPS = 2000
-export const DAILY_BONUS = 500
-export const REFILL = 1000
 /** Parrainage : cadeau du filleul à l'inscription, puis prime du parrain quand il a vraiment joué. */
 export const WELCOME_GIFT = 500
 export const SPONSOR_GIFT = 1000
@@ -50,6 +48,32 @@ export interface Stats {
   best: number
 }
 
+export interface MissionView {
+  id: string
+  label: string
+  goal: number
+  done: number
+  gain: number
+  claimed: boolean
+}
+export interface QuizView {
+  ready: boolean
+  /** Prochain défi, si on est à sec et qu'il faut patienter. */
+  at: number | null
+  now: { i: number; right: number; cards: Card[]; up: Card; moves: Action[] } | null
+}
+
+export interface PushSub {
+  endpoint: string
+  p256dh: string
+  auth: string
+}
+
+/** Moyens de connexion branchés sur ce serveur. */
+export interface Providers {
+  mail: boolean
+}
+
 /** Ce que l'app sait de moi et de mes amis. */
 export interface MeView {
   id: string
@@ -57,7 +81,13 @@ export interface MeView {
   color: string
   chips: number
   stats: Stats
-  dailyReady: boolean
+  wheelReady: boolean
+  missions: MissionView[]
+  quiz: QuizView
+  /** Notifications actives sur au moins un appareil. */
+  push: boolean
+  /** Adresses mail qui ouvrent ce compte. */
+  logins: string[]
   /** Filleuls inscrits, et filleuls qui ont assez joué pour compter. */
   referred: number
   referrals: number
@@ -68,8 +98,12 @@ export interface MeView {
 
 export type MeIn =
   | { t: 'profile'; name: string; color: string }
-  | { t: 'daily' }
-  | { t: 'refill' }
+  | { t: 'spin' }
+  | { t: 'claim'; mission: string }
+  | { t: 'quiz' }
+  | { t: 'answer'; a: Action }
+  | { t: 'push'; sub: PushSub }
+  | { t: 'unpush'; endpoint: string }
   | { t: 'add'; id: string }
   | { t: 'accept' | 'decline' | 'remove'; id: string }
   | { t: 'invite'; id: string; room: string }
@@ -79,6 +113,8 @@ export type MeOut =
   | { t: 'me'; me: MeView }
   | { t: 'toast'; text: string; tone?: 'ok' | 'error' }
   | { t: 'invited'; from: Person; room: string }
+  | { t: 'spun'; slot: number }
+  | { t: 'answered'; right: boolean; best: Action; gain: number | null }
 
 export type Phase = 'bet' | 'deal' | 'insurance' | 'play' | 'dealer' | 'bank' | 'payout'
 

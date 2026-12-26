@@ -16,6 +16,18 @@ const keep = async (req, res) => {
   return res
 }
 
+// Les notifications n'ont qu'un but : ramener à la table celui qui l'a demandé.
+self.addEventListener('push', (e) => {
+  const { title, body } = e.data?.json() ?? { title: 'Banco', body: 'Ta table t’attend.' }
+  e.waitUntil(self.registration.showNotification(title, { body, icon: '/icon-192.png', tag: 'banco', lang: 'fr' }))
+})
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close()
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window' }).then(([open]) => (open ? open.focus() : self.clients.openWindow('/'))),
+  )
+})
+
 self.addEventListener('fetch', (e) => {
   const { request } = e
   const url = new URL(request.url)

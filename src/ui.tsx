@@ -40,6 +40,7 @@ const paths = {
   bolt: 'M13 3L5.500 13.500H11L10 21l8-11h-5.500z',
   bulb: 'M9 17.500h6M10 20.500h4M12 3.500a5.800 5.800 0 00-3.500 10.400c.5.500.8 1.200.8 2v.6h5.400v-.6c0-.8.300-1.500.800-2A5.800 5.800 0 0012 3.500z',
   table: 'M4.500 5.500h15v13h-15zM4.500 10h15M4.500 14.200h15M14 10v8.500',
+  bell: 'M6 16.500V11a6 6 0 0112 0v5.500l1.500 1.500h-15zM10 20.500h4',
   lock: 'M6.500 11h11v8.500h-11zM8.500 11V8a3.500 3.500 0 017 0v3',
   friends: 'M9 11.500a3.500 3.500 0 100-7 3.500 3.500 0 000 7zM2.800 19.500c0-3.200 2.700-5 6.200-5s6.200 1.800 6.200 5M16 5a3.300 3.300 0 010 6.300M18 14.800c2 .7 3.200 2.200 3.200 4.700',
   addbox: 'M7 4h10a3 3 0 013 3v10a3 3 0 01-3 3H7a3 3 0 01-3-3V7a3 3 0 013-3zM12 8.5v7M8.5 12h7',
@@ -240,12 +241,12 @@ export function Sheet({ title, onClose, children, class: c = '' }: { title: stri
 }
 
 /** Saisie d'un code en cases, avec un seul vrai champ derrière (collage et clavier marchent). */
-export function CodeInput({ length, value, onInput, label }: { length: number; value: string; onInput: (v: string) => void; label: string }) {
+export function CodeInput({ length, value, onInput, label, digits }: { length: number; value: string; onInput: (v: string) => void; label: string; digits?: boolean }) {
   const ref = useRef<HTMLInputElement>(null)
   useEffect(() => ref.current?.focus({ preventScroll: true }), [])
   return (
     <label class="code" style={{ '--n': length }}>
-      <input ref={ref} value={value} aria-label={label} autocomplete="off" autocapitalize="characters" autocorrect="off"
+      <input ref={ref} value={value} aria-label={label} inputMode={digits ? 'numeric' : 'text'} autocomplete={digits ? 'one-time-code' : 'off'} autocapitalize="characters" autocorrect="off"
         spellcheck={false} enterkeyhint="go" onInput={(e) => onInput(e.currentTarget.value)} />
       {Array.from({ length }, (_, i) => (
         <span key={i} class={i === Math.min(value.length, length - 1) ? 'cur' : ''}>
