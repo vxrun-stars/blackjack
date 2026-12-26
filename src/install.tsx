@@ -58,7 +58,7 @@ export function Install({ link, onSkip }: { link: { kind: 't' | 'a'; code: strin
 
       {link?.code && (
         <button type="button" class="ticket" onClick={() => copy(link.code, 'Code copié')}>
-          <span>{link.kind === 't' ? 'On t’attend à la table' : 'Code ami à ajouter'}</span>
+          <span>{link.kind === 't' ? 'On t’attend à la table' : 'Ton code cadeau : 500 jetons offerts'}</span>
           <strong>{link.code}</strong>
           <small>Touche pour copier, tu le colleras dans l’app</small>
         </button>

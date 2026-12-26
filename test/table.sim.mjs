@@ -4,7 +4,19 @@ const HOST = process.env.HOST ?? 'localhost:8787'
 const SECONDS = Number(process.env.SECONDS ?? 45)
 const bad = []
 const check = (ok, msg) => ok || bad.push(msg)
-const seen = { rounds: new Set(), split: 0, double: 0, insurance: 0, blackjack: 0, drops: 0, skips: 0, shuffled: 0 }
+const MULT = { pairs: [25, 12, 6], trio: [100, 40, 30, 10, 5] }
+const RED = 'hd'
+const ORDER = 'A23456789TJQK'
+// Vérification indépendante des mises annexes, sans réutiliser le code du jeu.
+const wantPairs = ([a, b]) => (a.r !== b.r ? 0 : a.s === b.s ? 25 : RED.includes(a.s) === RED.includes(b.s) ? 12 : 6)
+const wantTrio = (c) => {
+  const f = new Set(c.map((x) => x.s)).size === 1
+  const k = new Set(c.map((x) => x.r)).size === 1
+  const v = c.map((x) => ORDER.indexOf(x.r)).sort((x, y) => x - y).join()
+  const st = v === '0,11,12' || Array.from({ length: 11 }, (_, i) => [i, i + 1, i + 2].join()).includes(v)
+  return k ? (f ? 100 : 30) : st ? (f ? 40 : 10) : f ? 5 : 0
+}
+const seen = { sides: 0, sideWins: 0, rounds: new Set(), split: 0, double: 0, insurance: 0, blackjack: 0, drops: 0, skips: 0, shuffled: 0 }
 
 const post = async (path, auth, body) => {
   const r = await fetch(`http://${HOST}/api/${path}`, { method: 'POST', headers: { Authorization: auth ?? '' }, body: JSON.stringify(body ?? {}) })
@@ -39,8 +51,19 @@ async function bot(i, code) {
       check(new Set(ids).size === ids.length, 'carte en double')
       if (t.phase === 'payout' && s.hands.length && !b.settled.has(t.round)) {
         b.settled.add(t.round)
-        const stake = s.hands.reduce((a, h) => a + h.bet, 0) + (s.insurance ?? 0)
+        const stake = s.hands.reduce((a, h) => a + h.bet, 0) + (s.insurance ?? 0) + s.side.pairs + s.side.trio
         const back = s.hands.reduce((a, h) => a + h.paid, 0) + s.insurancePaid
+          + (s.sideWin?.pairs ? s.side.pairs * (s.sideWin.pairs.mult + 1) : 0) + (s.sideWin?.trio ? s.side.trio * (s.sideWin.trio.mult + 1) : 0)
+        if (s.side.pairs) {
+          seen.sides++
+          if (s.sideWin.pairs || s.sideWin.trio) seen.sideWins++
+          check(MULT.pairs.concat(0).includes(s.sideWin.pairs?.mult ?? 0) && MULT.trio.concat(0).includes(s.sideWin.trio?.mult ?? 0), 'gain annexe inconnu')
+          if (s.hands.length === 1) {
+            const own = s.hands[0].cards.slice(0, 2)
+            check((s.sideWin.pairs?.mult ?? 0) === wantPairs(own), 'paire mal jugée')
+            check((s.sideWin.trio?.mult ?? 0) === wantTrio([...own, t.dealer[0]]), '21+3 mal jugé')
+          }
+        }
         b.ledger += back - stake
         check(b.ledger === s.chips, `solde ${s.chips} au lieu de ${b.ledger}`)
         if (s.hands.length > 1) seen.split++
@@ -51,7 +74,7 @@ async function bot(i, code) {
       const say = (x) => setTimeout(() => ws.readyState === 1 && ws.send(JSON.stringify(x)), 20 + Math.random() * 60)
       if (t.phase === 'bet' && !s.bet && !s.skip && !b.stop && b.last !== t.round) {
         b.last = t.round
-        if (Math.random() < 0.08) { seen.skips++; say({ t: 'skip' }) } else say({ t: 'bet', amount: 10 })
+        if (Math.random() < 0.08) { seen.skips++; say({ t: 'skip' }) } else say({ t: 'bet', amount: 10, side: Math.random() < 0.6 ? { pairs: 10, trio: 20 } : undefined })
       }
       if (t.phase === 'insurance' && s.hands.length && s.insurance === null) say({ t: 'insure', yes: Math.random() < 0.5 })
       if (t.phase === 'play' && t.turn?.seat === id) {

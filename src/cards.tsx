@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'preact/hooks'
 import type { Rank, Suit } from '../shared/engine'
 import { CHIPS, type CardView } from '../shared/protocol'
 import { play } from './sound'
-import { calm } from './ui'
+import { calm, LOGO_PATH } from './ui'
 
 const SUIT: Record<Suit, string> = {
   h: 'M50 90C30 73 8 56 8 33 8 19 19 9 31 9c8 0 15 5 19 12C54 14 61 9 69 9c12 0 23 10 23 24 0 23-22 40-42 57z',
@@ -64,6 +64,26 @@ export function Face({ r, s }: { r: Rank; s: Suit }) {
   )
 }
 
+/** Dos maison : un cadre, une trame et le B au centre. Les couleurs viennent de data-back. */
+export const Back = () => (
+  <svg class="back" viewBox="0 0 120 180" preserveAspectRatio="none" aria-hidden="true">
+    <rect width="120" height="180" fill="#fff" />
+    <rect class="back-fill" x="6" y="6" width="108" height="168" rx="5" />
+    <path class="back-lines" d={BACK_LINES} />
+    <rect class="back-line" x="11" y="11" width="98" height="158" rx="3" />
+    <circle class="back-fill" cx="60" cy="90" r="27" />
+    <circle class="back-line" cx="60" cy="90" r="27" />
+    <circle class="back-line" cx="60" cy="90" r="23" />
+    <path fill="#fff" fill-rule="evenodd" transform="translate(46 76) scale(.28)" d={LOGO_PATH} />
+  </svg>
+)
+const BACK_LINES = Array.from({ length: 7 }, (_, y) =>
+  Array.from({ length: 4 }, (_, x) => {
+    const cx = 23.300 + x * 24.500
+    const cy = 22.300 + y * 22.570
+    return `M${cx} ${cy - 11.300}L${cx + 12.200} ${cy} ${cx} ${cy + 11.300} ${cx - 12.200} ${cy}zM${cx} ${cy - 6}L${cx + 6.500} ${cy} ${cx} ${cy + 6} ${cx - 6.500} ${cy}z`
+  }).join('')).join('')
+
 // ————— Mouvement —————
 
 /** Dernière position connue de chaque carte : c'est de là qu'elle repart. */
@@ -82,7 +102,7 @@ function placeOf(el: HTMLElement) {
 }
 const OUT = 'cubic-bezier(.22,.9,.3,1)'
 
-export function PlayingCard({ card, tilt = 0 }: { card: CardView; tilt?: number }) {
+export function PlayingCard({ card }: { card: CardView }) {
   const slot = useRef<HTMLDivElement>(null)
   const rotor = useRef<HTMLDivElement>(null)
   const shown = !('hidden' in card)
@@ -104,7 +124,7 @@ export function PlayingCard({ card, tilt = 0 }: { card: CardView; tilt?: number 
     if (Math.abs(dx) + Math.abs(dy) < 1) return
     // « add » : si la carte bouge déjà, les deux mouvements se fondent.
     el.animate(
-      { transform: [`translate(${dx}px,${dy}px) rotate(${known ? 0 : 38}deg)`, 'none'] },
+      { transform: [`translate(${dx}px,${dy}px) rotate(${known ? 0 : 24}deg) scale(${known ? 1 : 0.86})`, 'none'] },
       { duration: known ? 340 : 440, easing: OUT, composite: 'add' },
     )
     if (!known) {
@@ -124,11 +144,11 @@ export function PlayingCard({ card, tilt = 0 }: { card: CardView; tilt?: number 
   }, [shown])
 
   return (
-    <div class="card" ref={slot} style={{ rotate: `${tilt}deg` }} role="img"
+    <div class="card" ref={slot} role="img"
       aria-label={'hidden' in card ? 'carte cachée' : `${NAMES[card.r]} de ${SUIT_NAMES[card.s]}`}>
       <div class={`rotor ${shown ? '' : 'down'}`} ref={rotor}>
         {!('hidden' in card) && <Face r={card.r} s={card.s} />}
-        <div class="back" />
+        <Back />
       </div>
     </div>
   )

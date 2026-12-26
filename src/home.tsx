@@ -1,8 +1,9 @@
 import { useState } from 'preact/hooks'
-import { cleanCode, DAILY_BONUS, MIN_BET, REFILL } from '../shared/protocol'
+import { cleanCode, DAILY_BONUS, MIN_BET, REFILL, SPONSOR_GIFT, type Mode } from '../shared/protocol'
 import { Face } from './cards'
+import { inviteFriend } from './friends'
 import { createRoom, findRoom, tell, toast, useStore } from './store'
-import { Avatar, Button, ChipDot, CodeInput, Count, fmt, Icon, Logo, Sheet } from './ui'
+import { Avatar, BotIcon, Button, ChipDot, CodeInput, Count, fmt, Icon, Logo, Sheet } from './ui'
 
 export function JoinSheet({ onClose }: { onClose: () => void }) {
   const [code, setCode] = useState('')
@@ -36,10 +37,11 @@ export function Home({ goFriends }: { goFriends: () => void }) {
   const { me } = useStore()
   const [joining, setJoining] = useState(false)
   const [busy, setBusy] = useState(false)
-  const create = async () => {
+  const create = async (mode: Mode) => {
+    if (busy) return
     setBusy(true)
     try {
-      await createRoom()
+      await createRoom(mode)
     } catch (e) {
       toast((e as Error).message, 'error')
       setBusy(false)
@@ -60,7 +62,15 @@ export function Home({ goFriends }: { goFriends: () => void }) {
           <div><Face r="J" s="s" /></div>
           <div><Face r="A" s="h" /></div>
         </div>
-        <Button class="big" busy={busy} onClick={create}>Ouvrir une table</Button>
+        <h1>Qui est en face ?</h1>
+        <div class="choices" aria-busy={busy}>
+          <button type="button" class="choice glass" onClick={() => create('bot')}>
+            <i><BotIcon size={26} /></i><b>Le bot</b><small>Tout de suite, seul ou avec des amis à côté</small>
+          </button>
+          <button type="button" class="choice glass" onClick={() => create('duel')}>
+            <i class="duo"><Icon name="friends" size={26} /></i><b>Un ami</b><small>En duel, chacun tient la banque à son tour</small>
+          </button>
+        </div>
         <Button class="big ghost" onClick={() => setJoining(true)}>Rejoindre avec un code</Button>
       </section>
 
@@ -77,6 +87,14 @@ export function Home({ goFriends }: { goFriends: () => void }) {
           <em>Prendre</em>
         </button>
       ) : null}
+
+      {me && (
+        <button type="button" class="row-card gift" onClick={() => inviteFriend(me.id)}>
+          <Icon name="friends" size={28} />
+          <span><b>Parraine un ami</b><small>{fmt(SPONSOR_GIFT)} jetons pour toi, et des dos de cartes à débloquer</small></span>
+          <em>Inviter</em>
+        </button>
+      )}
 
       <section class="block">
         <h2>En ligne</h2>

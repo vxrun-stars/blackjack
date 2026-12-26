@@ -1,11 +1,14 @@
 import { useEffect, useReducer } from 'preact/hooks'
-import type { ChatLine, MeIn, MeOut, MeView, Person, RoomIn, RoomOut, TableView } from '../shared/protocol'
+import type { Back, ChatLine, MeIn, MeOut, MeView, Mode, Person, RoomIn, RoomOut, TableView } from '../shared/protocol'
+import { WELCOME_GIFT } from '../shared/protocol'
 import { play } from './sound'
 
 export interface Prefs {
   sound: boolean
   advice: boolean
-  felt: 'vert' | 'bleu' | 'bordeaux' | 'ardoise'
+  felt: 'nuit' | 'vert' | 'bleu' | 'bordeaux' | 'ardoise'
+  turbo: boolean
+  back: Back
 }
 
 export interface Toast {
@@ -55,7 +58,7 @@ export const state: State = {
   reactions: [],
   invite: null,
   toasts: [],
-  prefs: load<Prefs>('banco.prefs', { sound: true, advice: false, felt: 'vert' }),
+  prefs: load<Prefs>('banco.prefs', { sound: true, advice: false, felt: 'nuit', turbo: false, back: 'rouge' }),
 }
 
 const listeners = new Set<() => void>()
@@ -113,8 +116,11 @@ function enter(account: { id: string; secret: string }) {
   meSocket.open('me')
 }
 
-export const signup = async (name: string, color: string) =>
-  enter(await api<{ id: string; secret: string }>('signup', 'POST', { name, color }))
+export async function signup(name: string, color: string, invite: string) {
+  const { sponsor, ...account } = await api<{ id: string; secret: string; sponsor: string | null }>('signup', 'POST', { name, color, invite })
+  enter(account)
+  if (sponsor) toast(`${sponsor} t’offre ${WELCOME_GIFT} jetons de bienvenue`, 'ok')
+}
 
 export async function recover(code: string) {
   const c = code.toUpperCase().replace(/[^A-Z0-9]/g, '')
@@ -131,7 +137,7 @@ export function logout() {
   set({ account: null, me: null })
 }
 
-export const createRoom = async () => joinRoom((await api<{ code: string }>('rooms', 'POST')).code)
+export const createRoom = async (mode: Mode) => joinRoom((await api<{ code: string }>('rooms', 'POST', { mode })).code)
 export async function findRoom(code: string) {
   const r = await api<{ code: string; full: boolean }>(`rooms/${code}`)
   if (r.full && state.me?.id && r.code !== state.room) throw new Error('Cette table est complète.')
@@ -271,7 +277,10 @@ const roomSocket = new Live<RoomIn, RoomOut>(
       setTimeout(() => set({ reactions: state.reactions.filter((r) => r.n !== n) }), 1800)
     }
   },
-  (roomOnline) => set({ roomOnline }),
+  (roomOnline) => {
+    set({ roomOnline })
+    if (roomOnline && state.prefs.turbo) act({ t: 'turbo', on: true })
+  },
   (code, reason) => {
     if (code !== 4000) toast(code === 4001 ? 'La table est ouverte sur un autre appareil.' : reason, 'error')
     closeTable()

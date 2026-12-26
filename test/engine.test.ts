@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  advise, allowedActions, DECKS, dealerDraws, isBlackjack, newHand, newShoe, settle, total,
+  advise, allowedActions, DECKS, dealerDraws, isBlackjack, newHand, newShoe, pairsWin, settle, total, trioWin,
   type Card, type Hand, type Rank,
 } from '../shared/engine'
 
@@ -122,3 +122,33 @@ it('la stratégie conseillée donne bien l’avantage maison attendu (≈ 0,4 %)
   expect(edge).toBeGreaterThan(-0.0145)
   expect(edge).toBeLessThan(0.0065)
 }, 30_000)
+
+describe('mises annexes', () => {
+  const c = (s: string): Card[] => s.split(' ').map((x, i) => ({ id: i, r: x[0] as Rank, s: x[1] as Card['s'] }))
+  it.each([['8s 8s', 25], ['8s 8c', 12], ['8h 8d', 12], ['8h 8c', 6], ['Ks Qs', undefined], ['Ts Ks', undefined]])('paires : %s', (s, mult) => {
+    expect(pairsWin(c(s))?.mult).toBe(mult)
+  })
+  it.each([
+    ['7h 7h 7h', 100], ['5d 6d 7d', 40], ['Qs Ks As', 40], ['As 2s 3s', 40], ['7h 7d 7h', 30], ['9c Td Jh', 10],
+    ['3h Ad 2c', 10], ['Kd Ac Qh', 10], ['2h 9h Kh', 5], ['Kd As 2h', undefined], ['7h 7d 8c', undefined], ['4h 5h 7s', undefined],
+  ])('21+3 : %s', (s, mult) => {
+    expect(trioWin(c(s))?.mult).toBe(mult)
+  })
+  it('avantage de la maison sur 6 jeux, toutes les combinaisons comptées', () => {
+    const kinds: Card[] = newShoe().filter((x, i, a) => a.findIndex((y) => y.r === x.r && y.s === x.s) === i)
+    let pairs = 0
+    let trio = 0
+    kinds.forEach((a, i) => kinds.forEach((b, j) => {
+      const nb = 6 * (6 - +(i === j))
+      pairs += nb * (pairsWin([a, b])?.mult ?? -1)
+      kinds.forEach((d, k) => (trio += nb * (6 - +(k === i) - +(k === j)) * (trioWin([a, b, d])?.mult ?? -1)))
+    }))
+    // Comptes faits à la main. Paires : 5, 6 et 12 cartes gagnantes sur les 311 restantes.
+    expect(pairs / (312 * 311)).toBeCloseTo((25 * 5 + 12 * 6 + 6 * 12 - 288) / 311, 10)
+    // 21+3 : 1 040 brelans assortis, 10 368 quintes flush, 25 272 brelans, 155 520 suites, 292 896 couleurs sur C(312,3).
+    const wins = [1040, 10368, 25272, 155520, 292896]
+    const all = (312 * 311 * 310) / 6
+    const gain = wins.reduce((n, w, k) => n + w * [100, 40, 30, 10, 5][k]!, 0)
+    expect(trio / (312 * 311 * 310)).toBeCloseTo((gain - (all - wins.reduce((n, w) => n + w))) / all, 10)
+  })
+})

@@ -5,10 +5,12 @@ import {
   CUT,
   dealerDraws,
   isBlackjack,
+  pairsWin,
   newHand,
   newShoe,
   settle,
   total,
+  trioWin,
   type Action,
   type Card,
   type Hand,
@@ -16,14 +18,18 @@ import {
 import {
   MAX_BET,
   MAX_SEATS,
+  MAX_SIDE,
   MIN_BET,
   REACTIONS,
+  duelMax,
   type ChatLine,
+  type Mode,
   type Person,
   type Phase,
   type RoomIn,
   type RoomOut,
   type SeatView,
+  type Side,
   type TableView,
 } from '../shared/protocol'
 import type { Env } from './index'
@@ -47,6 +53,9 @@ interface Seat {
   /** null : pas encore répondu ; 0 : refusée. */
   insurance: number | null
   insurancePaid: number
+  side: Side
+  sideWin: SeatView['sideWin']
+  turbo: boolean
   /** Heure de déconnexion, ou null si le joueur est là. */
   offAt: number | null
   gone: boolean
@@ -61,6 +70,12 @@ interface Payout {
 
 interface State {
   code: string
+  mode: Mode
+  bank: string | null
+  bankNet: number | null
+  /** La banque n'a pas répondu à temps : le bot finit sa main selon la règle. */
+  bankAuto: boolean
+  bankDone?: boolean
   phase: Phase
   round: number
   seats: Seat[]
@@ -78,6 +93,10 @@ interface State {
   owed: Payout[]
 }
 
+/** Jetons rendus par les mises annexes, mise comprise. */
+const sideBack = (x: Seat) =>
+  (x.sideWin?.pairs ? x.side.pairs * (x.sideWin.pairs.mult + 1) : 0) + (x.sideWin?.trio ? x.side.trio * (x.sideWin.trio.mult + 1) : 0)
+
 /** Une table : elle seule tient le sabot, et n'en montre que ce qui est retourné. */
 export class Room extends DurableObject<Env> {
   private s: State | null
@@ -88,14 +107,23 @@ export class Room extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
     this.s = ctx.storage.kv.get<State>('state') ?? null
+    if (this.s && !this.s.mode) {
+      // Table ouverte avant l'arrivée des duels et des mises annexes.
+      Object.assign(this.s, { mode: 'bot', bank: null, bankNet: null, bankAuto: false })
+      for (const x of this.s.seats) Object.assign(x, { side: { pairs: 0, trio: 0 }, sideWin: null, turbo: false })
+    }
     this.chat = ctx.storage.kv.get<ChatLine[]>('chat') ?? []
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
   }
 
-  async open(code: string): Promise<boolean> {
+  async open(code: string, mode: Mode): Promise<boolean> {
     if (this.s) return false
     this.s = {
       code,
+      mode,
+      bank: null,
+      bankNet: null,
+      bankAuto: false,
       phase: 'bet',
       round: 1,
       seats: [],
@@ -118,8 +146,14 @@ export class Room extends DurableObject<Env> {
   info(): { code: string; players: number; full: boolean } | null {
     if (!this.s) return null
     const players = this.s.seats.filter((x) => !x.gone).length
-    return { code: this.s.code, players, full: this.s.seats.length >= MAX_SEATS }
+    return { code: this.s.code, players, full: this.s.seats.length >= this.maxSeats() }
   }
+
+  host(): string | null {
+    return this.s?.seats.find((x) => !x.gone)?.id ?? null
+  }
+
+  private maxSeats = () => (this.s!.mode === 'duel' ? 2 : MAX_SEATS)
 
   // ————— Connexions —————
 
@@ -138,17 +172,19 @@ export class Room extends DurableObject<Env> {
       if (!this.s) return refuse('Cette table n’existe plus.')
       const s = this.s
       let seat = s.seats.find((x) => x.id === me.id)
-      if (!seat && s.seats.length >= MAX_SEATS) return refuse('La table est complète.')
+      if (!seat && s.seats.length >= this.maxSeats()) return refuse('La table est complète.')
       if (!seat) {
         seat = {
           id: me.id, name: me.name, color: me.color, chips: me.chips,
-          bet: 0, skip: false, hands: [], insurance: null, insurancePaid: 0, offAt: null, gone: false,
+          bet: 0, skip: false, hands: [], insurance: null, insurancePaid: 0,
+          side: { pairs: 0, trio: 0 }, sideWin: null, turbo: false, offAt: null, gone: false,
         }
         s.seats.push(seat)
         this.say(null, `${me.name} s’installe à la table`)
       }
       Object.assign(seat, { name: me.name, color: me.color, chips: me.chips, offAt: null, gone: false })
       s.emptyAt = null
+      this.seatBank()
       this.ctx.acceptWebSocket(server, [me.id])
       server.serializeAttachment(me.id)
       await this.save()
@@ -201,18 +237,30 @@ export class Room extends DurableObject<Env> {
     const s = this.s!
     switch (m.t) {
       case 'bet': {
+        // Seul à table, on peut remiser sans attendre que les cartes soient ramassées.
+        if (s.phase === 'payout' && s.mode === 'bot' && this.present().length === 1) this.nextRound()
         if (s.phase !== 'bet') return 'Les jeux sont faits, attends la prochaine donne.'
         if (seat.bet) return
+        if (s.mode === 'duel') {
+          if (!s.bank) return 'Attends que ton ami arrive.'
+          if (s.bank === seat.id) return 'Tu tiens la banque, c’est à ton ami de miser.'
+        }
+        const side: Side = { pairs: Math.floor(Number(m.side?.pairs ?? 0)), trio: Math.floor(Number(m.side?.trio ?? 0)) }
+        for (const v of [side.pairs, side.trio])
+          if (!(v === 0 || (v >= MIN_BET && v <= MAX_SIDE && v % MIN_BET === 0))) return 'Mise annexe impossible.'
         const amount = Math.floor(Number(m.amount))
         if (!(amount >= MIN_BET && amount <= MAX_BET) || amount % MIN_BET) return 'Mise impossible.'
-        if (!(await this.take(seat, amount))) return 'Tu n’as pas assez de jetons.'
+        const bank = s.seats.find((x) => x.id === s.bank)
+        if (bank && amount > duelMax(bank.chips)) return `${bank.name} ne peut pas couvrir plus de ${duelMax(bank.chips)}.`
+        if (!(await this.take(seat, amount + side.pairs + side.trio))) return 'Tu n’as pas assez de jetons.'
         seat.bet = amount
+        seat.side = side
         seat.skip = false
         await this.startIfReady()
         return this.commit()
       }
       case 'skip':
-        if (s.phase !== 'bet' || seat.bet) return
+        if (s.phase !== 'bet' || seat.bet || s.mode === 'duel') return
         seat.skip = true
         await this.startIfReady()
         return this.commit()
@@ -224,7 +272,21 @@ export class Room extends DurableObject<Env> {
         if (this.playing().every((x) => x.insurance !== null)) this.after(PACE.settleIn)
         return this.commit()
       }
+      case 'turbo':
+        seat.turbo = m.on === true
+        return this.save()
       case 'act':
+        if (s.phase === 'bank' && s.bank === seat.id) {
+          if (m.a === 'hit') s.dealer.push(this.draw())
+          else if (m.a !== 'stand') return
+          if (m.a === 'stand' || total(s.dealer).value >= 21) {
+            s.turn = null
+            s.phase = 'dealer'
+            s.bankAuto = false
+            this.payAfter()
+          } else this.after(TURN_TIME, true)
+          return this.commit()
+        }
         if (s.phase !== 'play' || s.turn?.seat !== seat.id) return
         await this.act(seat, m.a)
         return this.commit()
@@ -280,6 +342,22 @@ export class Room extends DurableObject<Env> {
   private playing = () => this.s!.seats.filter((x) => x.hands.length > 0)
   private present = () => this.s!.seats.filter((x) => !x.gone && x.offAt === null)
 
+  /** En duel, donne la banque à l'un des deux dès qu'ils sont là. */
+  private seatBank(): void {
+    const s = this.s!
+    if (s.mode !== 'duel' || s.phase !== 'bet') return
+    const here = s.seats.filter((x) => !x.gone)
+    if (here.length < 2) s.bank = null
+    // L'hôte joue la première donne, l'invité tient la banque.
+    else if (!here.some((x) => x.id === s.bank)) s.bank = here[1]!.id
+  }
+
+  /** Tout le monde a choisi le turbo : le croupier va deux fois plus vite. */
+  private pace(ms: number): number {
+    const here = this.present()
+    return here.length > 0 && here.every((x) => x.turbo) ? Math.round(ms * 0.45) : ms
+  }
+
   /** Programme l'étape suivante. `visible` : c'est un vrai compte à rebours pour les joueurs. */
   private after(ms: number, visible = false) {
     this.s!.nextAt = Date.now() + ms
@@ -291,11 +369,13 @@ export class Room extends DurableObject<Env> {
     if (s.phase !== 'bet') return
     const bettors = s.seats.filter((x) => x.bet > 0)
     if (!bettors.length) {
+      // Personne ne veut jouer : on repose la question au lieu d'attendre pour rien.
+      if (this.present().every((x) => x.skip)) for (const x of s.seats) x.skip = false
       s.nextAt = null
       s.span = 0
       return
     }
-    if (this.present().every((x) => x.bet > 0 || x.skip)) return this.deal()
+    if (this.present().every((x) => x.bet > 0 || x.skip || x.id === s.bank)) return this.deal()
     if (s.nextAt === null) this.after(BET_TIME, true)
   }
 
@@ -309,7 +389,7 @@ export class Room extends DurableObject<Env> {
     }
     for (const x of s.seats) if (x.bet > 0) x.hands = [newHand(x.bet)]
     s.phase = 'deal'
-    this.after(s.shuffled ? 900 : 250)
+    this.after(this.pace(s.shuffled ? 1300 : 250))
   }
 
   private draw(): Card {
@@ -324,14 +404,15 @@ export class Room extends DurableObject<Env> {
       const next = hands.find((h) => h.cards.length < n)
       if (next) {
         next.cards.push(this.draw())
-        return this.after(PACE.card)
+        return this.after(this.pace(PACE.card))
       }
       if (s.dealer.length < n) {
         s.dealer.push(this.draw())
-        return this.after(n === 2 ? PACE.settleIn : PACE.card)
+        return this.after(this.pace(n === 2 ? PACE.settleIn : PACE.card))
       }
     }
     for (const h of hands) if (isBlackjack(h)) h.done = true
+    this.paySides()
     if (s.dealer[0]!.r === 'A') {
       for (const x of this.playing())
         x.insurance = x.gone || x.offAt !== null || x.chips < Math.floor(x.bet / 2) ? 0 : null
@@ -343,6 +424,19 @@ export class Room extends DurableObject<Env> {
       }
     }
     this.peek()
+  }
+
+  /** Les mises annexes se règlent dès la distribution, sans attendre la fin de la donne. */
+  private paySides(): void {
+    const s = this.s!
+    for (const x of this.playing()) {
+      const { pairs, trio } = x.side
+      if (!pairs && !trio) continue
+      const own = x.hands[0]!.cards
+      x.sideWin = { pairs: pairs ? pairsWin(own) : null, trio: trio ? trioWin([...own, s.dealer[0]!]) : null }
+      const back = sideBack(x)
+      if (back) s.owed.push({ id: x.id, key: `${s.code}-side-${s.dealer[0]!.id}-${s.round}`, amount: back })
+    }
   }
 
   /** Le croupier vérifie s'il a blackjack avant de laisser jouer. */
@@ -380,27 +474,41 @@ export class Room extends DurableObject<Env> {
     const s = this.s!
     s.turn = null
     s.phase = 'dealer'
-    this.after(PACE.settleIn)
+    this.after(this.pace(PACE.settleIn))
   }
 
   private dealerStep(): void {
     const s = this.s!
+    if (s.bankDone) return this.payAll()
     if (!s.holeShown) {
       s.holeShown = true
-      return this.after(PACE.reveal)
+      return this.after(this.pace(PACE.reveal))
     }
     // Inutile de tirer si plus personne n'est en jeu.
     const live = this.playing().some((x) => x.hands.some((h) => total(h.cards).value <= 21 && !isBlackjack(h)))
+    const human = s.seats.find((x) => x.id === s.bank && !x.gone && x.offAt === null)
+    if (live && human && !s.bankAuto && total(s.dealer).value < 21) {
+      s.phase = 'bank'
+      s.turn = { seat: human.id, hand: 0 }
+      return this.after(TURN_TIME, true)
+    }
     if (live && dealerDraws(s.dealer)) {
       s.dealer.push(this.draw())
-      return this.after(PACE.draw)
+      return this.after(this.pace(PACE.draw))
     }
     this.payAll()
+  }
+
+  /** La banque a fini : un temps pour lire la main, puis on règle. */
+  private payAfter(): void {
+    this.s!.bankDone = true
+    this.after(PACE.settleIn)
   }
 
   private payAll(): void {
     const s = this.s!
     const bankBJ = s.dealer.length === 2 && total(s.dealer).value === 21
+    let house = 0
     for (const x of this.playing()) {
       let back = 0
       let staked = x.insurance ?? 0
@@ -412,6 +520,7 @@ export class Room extends DurableObject<Env> {
       x.insurancePaid = bankBJ && x.insurance ? x.insurance * 3 : 0
       back += x.insurancePaid
       x.chips += back
+      house += staked - back
       s.owed.push({
         id: x.id,
         key: `${s.code}-${s.dealer[0]!.id}-${s.round}`,
@@ -420,18 +529,34 @@ export class Room extends DurableObject<Env> {
           hands: x.hands.length,
           wins: x.hands.filter((h) => h.outcome === 'win' || h.outcome === 'blackjack').length,
           blackjacks: x.hands.filter((h) => h.outcome === 'blackjack').length,
-          net: back - staked,
+          net: back - staked + sideBack(x) - x.side.pairs - x.side.trio,
         },
       })
     }
+    if (s.mode === 'duel' && s.bank) {
+      // En duel, ce que l'un gagne, l'autre le perd. Les mises annexes restent payées par la maison.
+      const seat = s.seats.find((x) => x.id === s.bank)
+      s.bankNet = seat ? Math.max(-seat.chips, house) : house
+      s.owed.push({
+        id: s.bank,
+        key: `${s.code}-bank-${s.dealer[0]!.id}-${s.round}`,
+        amount: s.bankNet,
+        delta: { hands: 1, wins: house > 0 ? 1 : 0, blackjacks: bankBJ ? 1 : 0, net: s.bankNet },
+      })
+    }
     s.phase = 'payout'
-    this.after(this.present().length > 1 ? PACE.group : PACE.solo)
+    this.after(this.pace(this.present().length > 1 && s.mode === 'bot' ? PACE.group : PACE.solo))
   }
 
   private nextRound(): void {
     const s = this.s!
     s.seats = s.seats.filter((x) => !x.gone)
-    for (const x of s.seats) Object.assign(x, { bet: 0, skip: false, hands: [], insurance: null, insurancePaid: 0 })
+    for (const x of s.seats) Object.assign(x, { bet: 0, skip: false, hands: [], insurance: null, insurancePaid: 0, side: { pairs: 0, trio: 0 }, sideWin: null })
+    // La banque change de mains à chaque donne.
+    if (s.mode === 'duel') s.bank = s.seats.find((x) => x.id !== s.bank)?.id ?? null
+    s.bankNet = null
+    s.bankAuto = false
+    s.bankDone = false
     s.dealer = []
     s.holeShown = false
     s.turn = null
@@ -439,6 +564,7 @@ export class Room extends DurableObject<Env> {
     s.round++
     s.nextAt = null
     s.span = 0
+    this.seatBank()
   }
 
   // ————— Horloge —————
@@ -480,6 +606,11 @@ export class Room extends DurableObject<Env> {
         if (hand) hand.done = true
         return this.nextTurn()
       }
+      case 'bank':
+        s.bankAuto = true
+        s.turn = null
+        s.phase = 'dealer'
+        return this.dealerStep()
       case 'dealer':
         return this.dealerStep()
       case 'payout':
@@ -497,8 +628,24 @@ export class Room extends DurableObject<Env> {
       }
       if (s.turn?.seat === seat.id) this.nextTurn()
     } else {
-      if (seat.bet) s.owed.push({ id: seat.id, key: `${s.code}-back-${s.round}-${s.nextId}`, amount: seat.bet })
+      if (seat.bet) s.owed.push({ id: seat.id, key: `${s.code}-back-${s.round}-${s.nextId}`, amount: seat.bet + seat.side.pairs + seat.side.trio })
       s.seats = s.seats.filter((x) => x !== seat)
+      if (s.phase === 'bank' && s.bank === seat.id) {
+        s.turn = null
+        s.phase = 'dealer'
+        this.after(PACE.draw)
+      }
+      if (s.mode === 'duel' && s.phase === 'bet') {
+        // Plus d'adversaire : la mise posée revient au joueur.
+        for (const x of s.seats)
+          if (x.bet) {
+            s.owed.push({ id: x.id, key: `${s.code}-back-${s.round}-${s.nextId}`, amount: x.bet + x.side.pairs + x.side.trio })
+            Object.assign(x, { bet: 0, side: { pairs: 0, trio: 0 } })
+          }
+        s.nextAt = null
+        s.span = 0
+      }
+      this.seatBank()
     }
     if (s.seats.every((x) => x.gone)) s.emptyAt = Date.now() + EMPTY_TTL
     this.say(null, `${seat.name} quitte la table`)
@@ -607,9 +754,14 @@ export class Room extends DurableObject<Env> {
       hands: x.hands.map(({ cards, bet, doubled, done, outcome, paid }) => ({ cards, bet, doubled, done, outcome, paid })),
       insurance: x.insurance,
       insurancePaid: x.insurancePaid,
+      side: x.side,
+      sideWin: x.sideWin,
     }))
     const base: TableView = {
       code: s.code,
+      mode: s.mode,
+      bank: s.bank,
+      bankNet: s.bankNet,
       phase: s.phase,
       round: s.round,
       seats,
@@ -630,6 +782,9 @@ export class Room extends DurableObject<Env> {
         const actions = allowedActions(hand, active.hands.length, active.chips)
         table = { ...base, actions, advice: advise(hand, s.dealer[0]!.r, actions) }
       }
+      if (s.bank && ws.deserializeAttachment() === s.bank)
+        // Celui qui tient la banque voit ses propres cartes.
+        table = { ...table, dealer: s.dealer, actions: s.phase === 'bank' ? ['hit', 'stand'] : [] }
       this.trySend(ws, JSON.stringify({ t: 'table', table } satisfies RoomOut))
     }
   }

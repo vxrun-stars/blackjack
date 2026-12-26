@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
-import { cleanCode, type Person } from '../shared/protocol'
+import { BACKS, cleanCode, SPONSOR_GIFT, SPONSOR_HANDS, WELCOME_GIFT, type Person } from '../shared/protocol'
 import { copy, findRoom, share, tell, toast, useStore } from './store'
+import { Back } from './cards'
 import { Avatar, Button, ChipDot, CodeInput, fmt, Icon, Sheet } from './ui'
 
 function FriendSheet({ f, onClose }: { f: Person; onClose: () => void }) {
@@ -25,6 +26,38 @@ function FriendSheet({ f, onClose }: { f: Person; onClose: () => void }) {
   )
 }
 
+export const inviteFriend = (id: string) =>
+  share(`Viens jouer au blackjack avec moi sur Banco, tu démarres avec ${WELCOME_GIFT} jetons en plus. Mon code : ${id}`, `${location.origin}/a/${id}`)
+
+/** Parrainage : ce qu'on gagne, et où on en est. */
+function Referral({ id, referred, referrals }: { id: string; referred: number; referrals: number }) {
+  const tiers = BACKS.slice(1)
+  const next = tiers.find((t) => t.need > referrals)
+  const waiting = referred - referrals
+  return (
+    <section class="referral glass">
+      <h2>Invite, vous gagnez tous les deux</h2>
+      <p>
+        <b>{fmt(SPONSOR_GIFT)}</b> jetons pour toi dès que ton ami a joué {SPONSOR_HANDS} mains, <b>{fmt(WELCOME_GIFT)}</b> pour lui à l’inscription.
+      </p>
+      <ol class="tiers">
+        {tiers.map((t) => (
+          <li key={t.id} class={referrals >= t.need ? 'done' : t === next ? 'next' : ''}>
+            <span class="back-sample" data-back={t.id}><Back />{referrals >= t.need && <i><Icon name="check" size={18} /></i>}</span>
+            <b>{t.need} ami{t.need > 1 ? 's' : ''}</b>
+            <small>{t.bonus ? `+${fmt(t.bonus)}` : `Dos ${t.label}`}</small>
+          </li>
+        ))}
+      </ol>
+      <Button class="big hot" onClick={() => inviteFriend(id)}><Icon name="share" size={20} /> Inviter un ami</Button>
+      <p class="fine">
+        {referrals ? `${referrals} parrainage${referrals > 1 ? 's' : ''} validé${referrals > 1 ? 's' : ''}` : 'Aucun parrainage pour l’instant'}
+        {waiting > 0 && `, ${waiting} ami${waiting > 1 ? 's' : ''} doi${waiting > 1 ? 'vent' : 't'} encore jouer`}
+      </p>
+    </section>
+  )
+}
+
 export function Friends() {
   const { me, online } = useStore()
   const [adding, setAdding] = useState(false)
@@ -43,13 +76,15 @@ export function Friends() {
         <button type="button" class="round" aria-label="Ajouter un ami" onClick={() => setAdding(true)}><Icon name="plus" /></button>
       </header>
 
+      <Referral id={me.id} referred={me.referred} referrals={me.referrals} />
+
       <section class="mycode">
         <div>
           <small>Ton code ami</small>
           <button type="button" class="mono" onClick={() => copy(me.id, 'Code copié')}>{me.id}</button>
         </div>
-        <Button class="small" onClick={() => share(`Ajoute-moi sur Banco, mon code : ${me.id}`, `${location.origin}/a/${me.id}`)}>
-          <Icon name="share" size={18} /> Partager
+        <Button class="small" onClick={() => copy(me.id, 'Code copié')}>
+          <Icon name="copy" size={18} /> Copier
         </Button>
       </section>
 

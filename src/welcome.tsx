@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks'
-import { COLORS } from '../shared/protocol'
+import { cleanCode, COLORS, WELCOME_GIFT } from '../shared/protocol'
 import { recover, signup, toast } from './store'
 import { Avatar, Button, Logo, Sheet } from './ui'
 
@@ -14,12 +14,14 @@ export function ColorPicker({ value, onChange }: { value: string; onChange: (c: 
   )
 }
 
-export function Welcome({ link }: { link: { kind: 't' | 'a' } | null }) {
+export function Welcome({ link }: { link: { kind: 't' | 'a'; code: string } | null }) {
   const [name, setName] = useState('')
   const [color, setColor] = useState(() => COLORS[Math.floor(Math.random() * COLORS.length)]!)
   const [busy, setBusy] = useState(false)
   const [recovering, setRecovering] = useState(false)
   const [code, setCode] = useState('')
+  const [invite, setInvite] = useState(link?.code ?? '')
+  const [asked, setAsked] = useState(!!link?.code)
 
   const attempt = async (job: () => Promise<void>) => {
     setBusy(true)
@@ -33,7 +35,7 @@ export function Welcome({ link }: { link: { kind: 't' | 'a' } | null }) {
 
   return (
     <div class="welcome">
-      <form onSubmit={(e) => { e.preventDefault(); void attempt(() => signup(name, color)) }}>
+      <form onSubmit={(e) => { e.preventDefault(); void attempt(() => signup(name, color, invite)) }}>
         <Logo size={44} />
         <h1>Comment on t’appelle à la table ?</h1>
         <label class="name-field">
@@ -42,7 +44,16 @@ export function Welcome({ link }: { link: { kind: 't' | 'a' } | null }) {
             autocorrect="off" spellcheck={false} enterkeyhint="go" onInput={(e) => setName(e.currentTarget.value)} />
         </label>
         <ColorPicker value={color} onChange={setColor} />
-        <Button type="submit" class="big" busy={busy && !recovering} disabled={name.trim().length < 2}>
+        {asked ? (
+          <label class="invite-field">
+            <span>Code d’invitation<small>{WELCOME_GIFT} jetons en plus au départ</small></span>
+            <input class="mono" value={invite} placeholder="CODE" aria-label="Code d’invitation" autocapitalize="characters" autocorrect="off"
+              autocomplete="off" spellcheck={false} onInput={(e) => setInvite(cleanCode(e.currentTarget.value.replace(/^.*\/[at]\//i, ''), 8))} />
+          </label>
+        ) : (
+          <button type="button" class="link" onClick={() => setAsked(true)}>Un ami m’a donné un code</button>
+        )}
+        <Button type="submit" class="big hot" busy={busy && !recovering} disabled={name.trim().length < 2}>
           {link?.kind === 't' ? 'Rejoindre la table' : 'Commencer'}
         </Button>
         <button type="button" class="link" onClick={() => setRecovering(true)}>J’ai déjà un compte</button>

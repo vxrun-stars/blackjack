@@ -1,12 +1,32 @@
-import type { Action, Card, Outcome } from './engine'
+import type { Action, Card, Outcome, SideWin } from './engine'
 
 export const CHIPS = [10, 50, 100, 500, 1000] as const
 export const MIN_BET = 10
 export const MAX_BET = 5000
+export const MAX_SIDE = 1000
 export const MAX_SEATS = 5
 export const START_CHIPS = 2000
 export const DAILY_BONUS = 500
 export const REFILL = 1000
+/** Parrainage : cadeau du filleul à l'inscription, puis prime du parrain quand il a vraiment joué. */
+export const WELCOME_GIFT = 500
+export const SPONSOR_GIFT = 1000
+export const SPONSOR_HANDS = 5
+export const BACKS = [
+  { id: 'rouge', label: 'Rouge', need: 0, bonus: 0 },
+  { id: 'nuit', label: 'Nuit', need: 1, bonus: 0 },
+  { id: 'jade', label: 'Jade', need: 3, bonus: 2000 },
+  { id: 'or', label: 'Or', need: 5, bonus: 5000 },
+  { id: 'holo', label: 'Holo', need: 10, bonus: 15000 },
+] as const
+export type Back = (typeof BACKS)[number]['id']
+
+/** « bot » : le croupier est automatique. « duel » : un ami tient la banque, à tour de rôle. */
+export type Mode = 'bot' | 'duel'
+
+/** En duel, on ne mise pas plus que ce que la banque possède (avec un petit minimum pour pouvoir jouer). */
+export const duelMax = (bankChips: number) => Math.min(MAX_BET, Math.max(100, Math.floor(bankChips / MIN_BET) * MIN_BET))
+
 export const COLORS = ['#e5484d', '#e2793f', '#d9a514', '#3f9e6b', '#2f8f9d', '#3b7ddd', '#7a63d2', '#c9518f']
 export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 export const REACTIONS = ['👏', '😂', '😱', '🔥', '🍀', '😭'] as const
@@ -38,6 +58,9 @@ export interface MeView {
   chips: number
   stats: Stats
   dailyReady: boolean
+  /** Filleuls inscrits, et filleuls qui ont assez joué pour compter. */
+  referred: number
+  referrals: number
   friends: Person[]
   incoming: Person[]
   outgoing: Person[]
@@ -57,7 +80,7 @@ export type MeOut =
   | { t: 'toast'; text: string; tone?: 'ok' | 'error' }
   | { t: 'invited'; from: Person; room: string }
 
-export type Phase = 'bet' | 'deal' | 'insurance' | 'play' | 'dealer' | 'payout'
+export type Phase = 'bet' | 'deal' | 'insurance' | 'play' | 'dealer' | 'bank' | 'payout'
 
 export type CardView = Card | { id: number; hidden: true }
 
@@ -81,10 +104,23 @@ export interface SeatView {
   hands: HandView[]
   insurance: number | null
   insurancePaid: number
+  side: Side
+  /** Connu dès la fin de la distribution. */
+  sideWin: { pairs: SideWin | null; trio: SideWin | null } | null
+}
+
+export interface Side {
+  pairs: number
+  trio: number
 }
 
 export interface TableView {
   code: string
+  mode: Mode
+  /** En duel, le joueur qui tient la banque cette donne ; null tant que l'ami n'est pas là. */
+  bank: string | null
+  /** Ce que la banque a gagné ou perdu, une fois la donne réglée. */
+  bankNet: number | null
   phase: Phase
   round: number
   seats: SeatView[]
@@ -110,7 +146,8 @@ export interface ChatLine {
 }
 
 export type RoomIn =
-  | { t: 'bet'; amount: number }
+  | { t: 'bet'; amount: number; side?: Side }
+  | { t: 'turbo'; on: boolean }
   | { t: 'skip' }
   | { t: 'act'; a: Action }
   | { t: 'insure'; yes: boolean }

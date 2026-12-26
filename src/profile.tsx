@@ -1,9 +1,12 @@
+import { BACKS } from '../shared/protocol'
 import { useState } from 'preact/hooks'
 import { copy, logout, setPrefs, state, tell, useStore, type Prefs } from './store'
 import { Avatar, Button, ChipDot, Count, fmt, Icon, Sheet, Switch } from './ui'
+import { Back } from './cards'
 import { ColorPicker } from './welcome'
 
 const FELTS: { id: Prefs['felt']; label: string }[] = [
+  { id: 'nuit', label: 'Nuit' },
   { id: 'vert', label: 'Vert' },
   { id: 'bleu', label: 'Bleu' },
   { id: 'bordeaux', label: 'Bordeaux' },
@@ -78,12 +81,30 @@ export function Profile() {
         </div>
       </section>
       <section class="block">
+        <h2>Dos des cartes</h2>
+        <div class="backs" role="radiogroup" aria-label="Dos des cartes">
+          {BACKS.map((b) => {
+            const locked = me.referrals < b.need
+            return (
+              <button key={b.id} type="button" role="radio" aria-checked={!locked && prefs.back === b.id} disabled={locked} onClick={() => setPrefs({ back: b.id })}>
+                <span class="back-sample" data-back={b.id}><Back />{locked && <i><Icon name="lock" size={18} /></i>}</span>
+                {b.label}<small>{locked ? `${b.need} filleul${b.need > 1 ? 's' : ''}` : ''}</small>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+      <section class="block">
         <h2>Réglages</h2>
         <ul class="list">
           <li><span><b>Sons et vibrations</b></span><Switch label="Sons et vibrations" on={prefs.sound} onChange={(sound) => setPrefs({ sound })} /></li>
           <li>
             <span><b>Conseil pendant le jeu</b><small>Indique le meilleur coup selon les probabilités</small></span>
             <Switch label="Conseil pendant le jeu" on={prefs.advice} onChange={(advice) => setPrefs({ advice })} />
+          </li>
+          <li>
+            <span><b>Mode turbo</b><small>Le croupier va deux fois plus vite, si toute la table le veut</small></span>
+            <Switch label="Mode turbo" on={prefs.turbo} onChange={(turbo) => setPrefs({ turbo })} />
           </li>
           <li class="tap">
             <button type="button" onClick={() => setSheet('backup')}>
@@ -92,7 +113,7 @@ export function Profile() {
           </li>
         </ul>
       </section>
-      <p class="fine">Jetons fictifs, sans aucune valeur. Figures des cartes : Dmitry Fomin (domaine public).</p>
+      <p class="fine">Jetons fictifs, sans aucune valeur. Figures des cartes : Dmitry Fomin (domaine public). Sons : Kenney (domaine public).</p>
       {sheet === 'edit' && <EditSheet onClose={() => setSheet(null)} />}
       {sheet === 'backup' && <BackupSheet onClose={() => setSheet(null)} />}
     </>

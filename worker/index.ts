@@ -1,4 +1,4 @@
-import { CODE_ALPHABET, cleanCode, COLORS } from '../shared/protocol'
+import { CODE_ALPHABET, cleanCode, COLORS, type Mode } from '../shared/protocol'
 import { randomInt } from '../shared/engine'
 import type { Player } from './player'
 import type { Room } from './room'
@@ -61,13 +61,20 @@ export default {
 
     if (parts[1] === 'signup' && req.method === 'POST') {
       if (!(await env.SIGNUP_LIMIT.limit({ key: ip })).success) return fail(429, 'Trop d’essais, attends une minute.')
-      const body = (await req.json().catch(() => null)) as { name?: string; color?: string } | null
+      const body = (await req.json().catch(() => null)) as { name?: string; color?: string; invite?: string } | null
       const name = cleanName(body?.name)
       if (name.length < 2) return fail(400, 'Choisis un pseudo d’au moins 2 lettres.')
+      // Le code d'invitation est celui d'un ami (8) ou d'une table (5) : c'est alors son hôte qui parraine.
+      const invite = cleanCode(String(body?.invite ?? ''), 8)
+      const sponsorId = invite.length === 5 ? await env.ROOMS.getByName(invite).host() : invite.length === 8 ? invite : null
+      const sponsor = sponsorId ? await env.PLAYERS.getByName(sponsorId).peek() : null
       for (let i = 0; i < 5; i++) {
         const id = randomCode(8)
-        const secret = await env.PLAYERS.getByName(id).create(id, name, cleanColor(body?.color))
-        if (secret) return Response.json({ id, secret })
+        const secret = await env.PLAYERS.getByName(id).create(id, name, cleanColor(body?.color), sponsor)
+        if (!secret) continue
+        const me = await env.PLAYERS.getByName(id).peek()
+        if (sponsor && me) await env.PLAYERS.getByName(sponsor.id).sponsored(me)
+        return Response.json({ id, secret, sponsor: sponsor?.name ?? null })
       }
       return fail(500, 'Impossible de créer le compte, réessaie.')
     }
@@ -83,9 +90,11 @@ export default {
       if (req.method === 'POST') {
         const me = await whoIs(req.headers.get('Authorization'), env)
         if (!me) return fail(401, 'Compte introuvable')
+        const body = (await req.json().catch(() => null)) as { mode?: Mode } | null
+        const mode: Mode = body?.mode === 'duel' ? 'duel' : 'bot'
         for (let i = 0; i < 5; i++) {
           const code = randomCode(5)
-          if (await env.ROOMS.getByName(code).open(code)) return Response.json({ code })
+          if (await env.ROOMS.getByName(code).open(code, mode)) return Response.json({ code })
         }
         return fail(500, 'Impossible d’ouvrir une table, réessaie.')
       }

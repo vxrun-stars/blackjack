@@ -161,3 +161,46 @@ export function advise(hand: Hand, dealerUp: Rank, allowed: Action[]): Action {
   }
   return 'hit'
 }
+
+// ————— Mises annexes —————
+
+export interface SideWin {
+  name: string
+  /** Gain pour 1 misé, la mise étant rendue en plus. */
+  mult: number
+}
+
+export const PAIRS_PAY: SideWin[] = [
+  { name: 'Paire parfaite', mult: 25 },
+  { name: 'Paire de couleur', mult: 12 },
+  { name: 'Paire mixte', mult: 6 },
+]
+export const TRIO_PAY: SideWin[] = [
+  { name: 'Brelan assorti', mult: 100 },
+  { name: 'Quinte flush', mult: 40 },
+  { name: 'Brelan', mult: 30 },
+  { name: 'Suite', mult: 10 },
+  { name: 'Couleur', mult: 5 },
+]
+
+const isRed = (s: Suit) => s === 'h' || s === 'd'
+
+/** Les deux premières cartes du joueur forment-elles une paire ? */
+export function pairsWin([a, b]: Card[]): SideWin | null {
+  if (!a || !b || a.r !== b.r) return null
+  if (a.s === b.s) return PAIRS_PAY[0]!
+  return isRed(a.s) === isRed(b.s) ? PAIRS_PAY[1]! : PAIRS_PAY[2]!
+}
+
+/** « 21+3 » : une main de poker avec les deux cartes du joueur et celle du croupier. */
+export function trioWin(cards: Card[]): SideWin | null {
+  if (cards.length !== 3) return null
+  const flush = cards.every((c) => c.s === cards[0]!.s)
+  const trips = cards.every((c) => c.r === cards[0]!.r)
+  if (trips) return flush ? TRIO_PAY[0]! : TRIO_PAY[2]!
+  const v = cards.map((c) => RANKS.indexOf(c.r)).sort((x, y) => x - y) as [number, number, number]
+  // L'as compte avant le 2 ou après le roi.
+  const straight = (v[1] === v[0] + 1 && v[2] === v[1] + 1) || (v[0] === 0 && v[1] === 11 && v[2] === 12)
+  if (straight) return flush ? TRIO_PAY[1]! : TRIO_PAY[3]!
+  return flush ? TRIO_PAY[4]! : null
+}

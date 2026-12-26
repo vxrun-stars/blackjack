@@ -1,5 +1,5 @@
 // Garde l'app ouvrable tout de suite, même avec un réseau capricieux.
-const CACHE = 'banco-1'
+const CACHE = 'banco-2'
 
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (e) =>
@@ -22,7 +22,7 @@ self.addEventListener('fetch', (e) => {
   if (request.method !== 'GET' || url.origin !== location.origin || /^\/(api|ws)\//.test(url.pathname)) return
   if (request.mode === 'navigate') {
     e.respondWith(fetch(request).then((r) => keep('/', r)).catch(() => caches.match('/')))
-  } else if (/^\/(assets|cards)\//.test(url.pathname)) {
+  } else if (/^\/(assets|cards|sounds)\//.test(url.pathname)) {
     e.respondWith(caches.match(request).then((hit) => hit ?? fetch(request).then((r) => keep(request, r))))
   }
 })

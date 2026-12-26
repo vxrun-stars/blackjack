@@ -1,15 +1,19 @@
 import { DurableObject } from 'cloudflare:workers'
 import {
+  BACKS,
   cleanCode,
   DAILY_BONUS,
   MIN_BET,
   REFILL,
+  SPONSOR_GIFT,
+  SPONSOR_HANDS,
   START_CHIPS,
   type MeIn,
   type MeOut,
   type MeView,
   type Person,
   type Stats,
+  WELCOME_GIFT,
 } from '../shared/protocol'
 import { cleanColor, cleanName, randomCode, type Env } from './index'
 
@@ -33,6 +37,11 @@ interface Account {
   outgoing: Record<string, Person>
   /** Derniers gains crédités, pour qu'un renvoi ne paie jamais deux fois. */
   paid: string[]
+  sponsor: string | null
+  /** Le parrain a bien reçu sa prime. */
+  sponsorPaid: boolean
+  /** Mes filleuls ; vrai quand ils ont assez joué. */
+  referrals: Record<string, boolean>
 }
 
 const today = () => new Date().toLocaleDateString('fr-CA', { timeZone: 'Europe/Paris' })
@@ -43,13 +52,15 @@ export class Player extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
-    this.me = ctx.storage.kv.get<Account>('account') ?? null
+    const saved = ctx.storage.kv.get<Account>('account')
+    // Les comptes créés avant le parrainage n'ont pas ces champs.
+    this.me = saved ? { ...saved, sponsor: saved.sponsor ?? null, sponsorPaid: saved.sponsorPaid ?? false, referrals: saved.referrals ?? {} } : null
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
   }
 
   // ————— Appelé par le Worker et par les tables —————
 
-  create(id: string, name: string, color: string): string | null {
+  create(id: string, name: string, color: string, sponsor: Person | null = null): string | null {
     if (this.me) return null
     const secret = randomCode(16)
     this.me = {
@@ -57,14 +68,17 @@ export class Player extends DurableObject<Env> {
       secret,
       name,
       color,
-      chips: START_CHIPS,
+      chips: START_CHIPS + (sponsor ? WELCOME_GIFT : 0),
       stats: { hands: 0, wins: 0, blackjacks: 0, best: 0 },
       daily: '',
       room: null,
-      friends: {},
+      friends: sponsor ? { [sponsor.id]: sponsor } : {},
       incoming: {},
       outgoing: {},
       paid: [],
+      sponsor: sponsor?.id ?? null,
+      sponsorPaid: false,
+      referrals: {},
     }
     this.save()
     return secret
@@ -90,7 +104,8 @@ export class Player extends DurableObject<Env> {
     if (!this.me) return 0
     if (this.me.paid.includes(key)) return this.me.chips
     this.me.paid = [...this.me.paid, key].slice(-30)
-    this.me.chips += amount
+    // En duel la banque peut perdre : le montant est alors négatif, sans jamais passer sous zéro.
+    this.me.chips = Math.max(0, this.me.chips + amount)
     if (delta) {
       const s = this.me.stats
       s.hands += delta.hands
@@ -99,6 +114,7 @@ export class Player extends DurableObject<Env> {
       s.best = Math.max(s.best, delta.net)
     }
     this.save()
+    if (this.me.sponsor && !this.me.sponsorPaid && this.me.stats.hands >= SPONSOR_HANDS) this.ctx.waitUntil(this.thankSponsor())
     this.push()
     return this.me.chips
   }
@@ -111,6 +127,43 @@ export class Player extends DurableObject<Env> {
     this.save()
     await this.tellFriends()
   }
+
+  // ————— Parrainage —————
+
+  /** Un nouveau joueur s'est inscrit avec mon code. */
+  sponsored(friend: Person): void {
+    if (!this.me || Object.keys(this.me.referrals).length >= 100) return
+    this.me.referrals[friend.id] = false
+    if (Object.keys(this.me.friends).length < MAX_FRIENDS) this.me.friends[friend.id] = friend
+    this.save()
+    this.push()
+    this.send({ t: 'toast', text: `${friend.name} a rejoint Banco grâce à toi`, tone: 'ok' })
+  }
+
+  /** Un filleul a assez joué : on verse la prime, une seule fois. */
+  referralDone(friend: Person): boolean {
+    if (!this.me) return false
+    if (this.me.referrals[friend.id] !== false) return true
+    this.me.referrals[friend.id] = true
+    const count = this.referralCount()
+    const tier = BACKS.find((b) => b.need === count)
+    const gift = SPONSOR_GIFT + (tier?.bonus ?? 0)
+    this.me.chips += gift
+    this.save()
+    this.push()
+    this.send({ t: 'toast', tone: 'ok', text: `Parrainage de ${friend.name} : +${gift} jetons${tier ? `, dos ${tier.label} débloqué` : ''}` })
+    return true
+  }
+
+  private async thankSponsor(): Promise<void> {
+    const me = this.me!
+    if (await this.env.PLAYERS.getByName(me.sponsor!).referralDone(this.card())) {
+      me.sponsorPaid = true
+      this.save()
+    }
+  }
+
+  private referralCount = () => Object.values(this.me!.referrals).filter(Boolean).length
 
   // ————— Appelé par les autres joueurs —————
 
@@ -305,6 +358,8 @@ export class Player extends DurableObject<Env> {
       chips: m.chips,
       stats: m.stats,
       dailyReady: m.daily !== today(),
+      referred: Object.keys(m.referrals).length,
+      referrals: this.referralCount(),
       friends: list(m.friends),
       incoming: list(m.incoming),
       outgoing: list(m.outgoing),

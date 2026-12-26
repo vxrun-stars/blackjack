@@ -10,7 +10,7 @@ import { unlockSound } from './sound'
 import { findRoom, joinRoom, set, start, tell, toast, useStore } from './store'
 import './styles.css'
 import { Table } from './table'
-import { Avatar, Button, TabIcon, Toasts } from './ui'
+import { Avatar, Button, followTouch, TabIcon, Toasts } from './ui'
 import { Welcome } from './welcome'
 
 /** Lien reçu : /t/CODE pour une table, /a/CODE pour un ami. */
@@ -34,11 +34,11 @@ function App() {
   const [gate, setGate] = useState(needsInstall)
   const [tab, setTab] = useState<Tab>('play')
 
-  const ready = !gate && !!s.account && s.online
+  const ready = !gate && !!s.account && s.online && !!s.me
   useEffect(() => {
     if (!ready || !link) return
     if (link.kind === 't') findRoom(link.code).catch((e: Error) => toast(e.message, 'error'))
-    else {
+    else if (!s.me!.friends.some((f) => f.id === link.code) && s.me!.id !== link.code) {
       tell({ t: 'add', id: link.code })
       setTab('friends')
     }
@@ -57,7 +57,8 @@ function App() {
         {tab === 'friends' && <Friends />}
         {tab === 'profile' && <Profile />}
       </main>
-      <nav class="tabs" aria-label="Navigation">
+      <nav class="tabs glass" aria-label="Navigation" style={{ '--i': TABS.findIndex((t) => t.id === tab) }}>
+        <i class="lens" aria-hidden="true" />
         {TABS.map(({ id, label }) => (
           <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>
             <TabIcon name={id} />
@@ -79,7 +80,7 @@ function Invitation() {
   }, [invite])
   if (!invite) return null
   return (
-    <div class="invitation" role="alertdialog" aria-label="Invitation">
+    <div class="invitation glass" role="alertdialog" aria-label="Invitation">
       <Avatar p={invite.from} size={42} />
       <p>
         <strong>{invite.from.name}</strong> t’invite à sa table
@@ -91,6 +92,7 @@ function Invitation() {
 }
 
 unlockSound()
+followTouch()
 start()
 render(
   <>

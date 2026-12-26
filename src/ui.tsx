@@ -7,6 +7,17 @@ export const fmt = (n: number) => n.toLocaleString('fr-FR')
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 export const calm = () => reduced.matches
 
+/** Le verre s'éclaire sous le doigt : chaque surface touchée reçoit la position du contact. */
+export function followTouch() {
+  addEventListener('pointerdown', (e) => {
+    const el = (e.target as Element).closest?.<HTMLElement>('.btn, .tool, .round, .choice')
+    if (!el) return
+    const r = el.getBoundingClientRect()
+    el.style.setProperty('--x', `${e.clientX - r.x}px`)
+    el.style.setProperty('--y', `${e.clientY - r.y}px`)
+  }, { passive: true })
+}
+
 // ————— Icônes, dessinées sur la même grille —————
 
 const paths = {
@@ -20,6 +31,17 @@ const paths = {
   send: 'M12 19V5.5M6 11l6-6 6 6',
   chevron: 'M9.5 6l6 6-6 6',
   more: 'M5.5 12h.01M12 12h.01M18.5 12h.01',
+  hit: 'M12 4v10M8 10.500l4 4 4-4M5 15v3.500A1.500 1.500 0 006.500 20h11a1.500 1.500 0 001.500-1.500V15',
+  stand: 'M8 12.500V6.200a1.300 1.300 0 012.600 0V11M10.600 11V4.800a1.300 1.300 0 012.600 0V11M13.200 11V5.800a1.300 1.300 0 012.600 0V12M15.800 12V8.300a1.300 1.300 0 012.600 0v6.200c0 3.600-2.300 6-5.700 6-2.700 0-4-1.100-5.300-3.200L5 13.400c-.9-1.500.9-2.700 2-1.500l1 1.200',
+  double: 'M8.500 8.500h10v11h-10zM5.500 15.500v-11h10',
+  split: 'M12 20v-6c0-3-6-3-6-8M12 14c0-3 6-3 6-8M3.500 8L6 5.300 8.500 8M15.500 8L18 5.300 20.500 8',
+  sound: 'M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4.200 4.200 0 010 6M18 6.500a7.800 7.800 0 010 11',
+  mute: 'M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5',
+  bolt: 'M13 3L5.500 13.500H11L10 21l8-11h-5.500z',
+  bulb: 'M9 17.500h6M10 20.500h4M12 3.500a5.800 5.800 0 00-3.500 10.400c.5.500.8 1.200.8 2v.6h5.400v-.6c0-.8.300-1.500.800-2A5.800 5.800 0 0012 3.500z',
+  table: 'M4.500 5.500h15v13h-15zM4.500 10h15M4.500 14.200h15M14 10v8.500',
+  lock: 'M6.500 11h11v8.500h-11zM8.500 11V8a3.500 3.500 0 017 0v3',
+  friends: 'M9 11.500a3.500 3.500 0 100-7 3.500 3.500 0 000 7zM2.800 19.500c0-3.200 2.700-5 6.200-5s6.200 1.800 6.200 5M16 5a3.300 3.300 0 010 6.300M18 14.800c2 .7 3.200 2.200 3.200 4.700',
   addbox: 'M7 4h10a3 3 0 013 3v10a3 3 0 01-3 3H7a3 3 0 01-3-3V7a3 3 0 013-3zM12 8.5v7M8.5 12h7',
 }
 export function Icon({ name, size = 22 }: { name: keyof typeof paths; size?: number }) {
@@ -27,6 +49,15 @@ export function Icon({ name, size = 22 }: { name: keyof typeof paths; size?: num
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"
       stroke-width={name === 'more' ? 3 : 1.9} stroke-linecap="round" stroke-linejoin="round">
       <path d={paths[name]} />
+    </svg>
+  )
+}
+
+export function BotIcon({ size = 24 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path fill-rule="evenodd" d="M12 2.200a1.300 1.300 0 01.8 2.300V6H16a4 4 0 014 4v6a4 4 0 01-4 4H8a4 4 0 01-4-4v-6a4 4 0 014-4h3.200V4.500a1.300 1.300 0 01.8-2.300zM8.800 11a1.500 1.500 0 100 3 1.500 1.500 0 000-3zm6.400 0a1.500 1.500 0 100 3 1.500 1.500 0 000-3zM9.500 16.200v1.300h5v-1.300z" />
+      <path d="M1.500 11.500h1.300v4H1.500zM21.200 11.500h1.300v4h-1.300z" />
     </svg>
   )
 }
@@ -195,7 +226,7 @@ export function Sheet({ title, onClose, children, class: c = '' }: { title: stri
   return (
     <div class="sheet-root">
       <div class="scrim" ref={scrim} onClick={() => close()} />
-      <div class={`sheet ${c}`} ref={panel} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
+      <div class={`sheet glass ${c}`} ref={panel} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
         <header onPointerDown={down} onPointerMove={track} onPointerUp={up} onPointerCancel={up}>
           <h2>{title}</h2>
           <button type="button" class="round" aria-label="Fermer" onClick={() => close()}>
@@ -230,7 +261,7 @@ export function Toasts() {
   return (
     <div class="toasts" role="status" aria-live="polite">
       {toasts.map((t) => (
-        <div key={t.n} class={`toast ${t.tone ?? ''}`}>
+        <div key={t.n} class={`toast glass ${t.tone ?? ''}`}>
           {t.text}
         </div>
       ))}

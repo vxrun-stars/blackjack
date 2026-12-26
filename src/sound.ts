@@ -1,97 +1,111 @@
 import { state } from './store'
 
-/** Sons fabriqués à la volée : aucun fichier à charger, aucun retard. */
-let ctx: AudioContext | null = null
-let noise: AudioBuffer | null = null
+/** Cartes et jetons enregistrés pour de vrai (pack « Casino Audio » de Kenney, domaine public). */
+const TAKES = {
+  card: ['carte-1', 'carte-2', 'carte-3', 'carte-4'],
+  flip: ['retourne-1', 'retourne-2'],
+  chip: ['jeton-1', 'jeton-2', 'jeton-3'],
+  gain: ['gain-1', 'gain-2'],
+  lose: ['perte-1', 'perte-2'],
+  shuffle: ['melange'],
+  sweep: ['ramasse'],
+  tap: ['clic'],
+} satisfies Record<string, string[]>
+type Take = keyof typeof TAKES
+const LEVEL: Record<Take, number> = { card: 0.7, flip: 0.75, chip: 0.8, gain: 0.9, lose: 0.5, shuffle: 0.55, sweep: 0.5, tap: 0.3 }
 
-/** iOS n'autorise le son qu'après un premier geste. */
+let ctx: AudioContext | null = null
+let out: AudioNode | null = null
+const buffers = new Map<string, AudioBuffer>()
+const lastTake = new Map<Take, string>()
+
+/** iOS n'autorise le son qu'après un premier geste ; on en profite pour charger les enregistrements. */
 export function unlockSound() {
   const wake = () => {
-    ctx ??= new AudioContext()
+    if (!ctx) {
+      ctx = new AudioContext()
+      // Un léger compresseur : plusieurs jetons d'un coup ne saturent pas.
+      const comp = ctx.createDynamicsCompressor()
+      comp.threshold.value = -14
+      comp.connect(ctx.destination)
+      out = comp
+      for (const name of Object.values(TAKES).flat())
+        fetch(`/sounds/${name}.mp3`)
+          .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(name))))
+          .then((b) => ctx!.decodeAudioData(b))
+          .then((b) => buffers.set(name, b))
+          .catch(() => {})
+    }
     if (ctx.state !== 'running') void ctx.resume()
   }
   addEventListener('pointerup', wake, { passive: true })
   addEventListener('keydown', wake)
 }
 
-function hiss(at: number, dur: number, freq: number, q: number, vol: number, slide = freq) {
+/** Jamais deux fois de suite la même prise, et une hauteur qui varie un peu : l'oreille n'entend pas la répétition. */
+function take(kind: Take, at = 0, dur?: number) {
+  const names = TAKES[kind].filter((n) => buffers.has(n) && (TAKES[kind].length === 1 || n !== lastTake.get(kind)))
+  const name = names[Math.floor(Math.random() * names.length)]
+  if (!name) return
+  lastTake.set(kind, name)
   const c = ctx!
-  if (!noise) {
-    noise = c.createBuffer(1, c.sampleRate / 2, c.sampleRate)
-    const d = noise.getChannelData(0)
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
-  }
   const src = c.createBufferSource()
-  src.buffer = noise
-  const f = c.createBiquadFilter()
-  f.type = 'bandpass'
-  f.Q.value = q
-  f.frequency.setValueAtTime(freq, at)
-  f.frequency.exponentialRampToValueAtTime(slide, at + dur)
+  src.buffer = buffers.get(name)!
+  src.playbackRate.value = 0.95 + Math.random() * 0.1
   const g = c.createGain()
-  g.gain.setValueAtTime(0.0001, at)
-  g.gain.exponentialRampToValueAtTime(vol, at + dur * 0.15)
-  g.gain.exponentialRampToValueAtTime(0.0001, at + dur)
-  src.connect(f).connect(g).connect(c.destination)
-  src.start(at, Math.random() * 0.2, dur + 0.02)
+  const t = c.currentTime + at
+  const v = LEVEL[kind] * (0.88 + Math.random() * 0.12)
+  g.gain.setValueAtTime(v, t)
+  if (dur) {
+    g.gain.setValueAtTime(v, t + dur - 0.2)
+    g.gain.linearRampToValueAtTime(0, t + dur)
+  }
+  src.connect(g).connect(out!)
+  src.start(t, 0, dur)
 }
 
-function tone(at: number, dur: number, freq: number, vol: number, type: OscillatorType = 'sine') {
+function tone(at: number, dur: number, freq: number, vol: number) {
   const c = ctx!
-  const o = c.createOscillator()
-  o.type = type
-  o.frequency.value = freq
-  const g = c.createGain()
-  g.gain.setValueAtTime(vol, at)
-  g.gain.exponentialRampToValueAtTime(0.0001, at + dur)
-  o.connect(g).connect(c.destination)
-  o.start(at)
-  o.stop(at + dur)
+  const t = c.currentTime + at
+  // Une fondamentale et une octave très douce : plus proche d'une cloche que d'un bip.
+  for (const [f, v] of [[freq, vol], [freq * 2, vol * 0.25]] as const) {
+    const o = c.createOscillator()
+    o.frequency.value = f
+    const g = c.createGain()
+    g.gain.setValueAtTime(0.0001, t)
+    g.gain.exponentialRampToValueAtTime(v, t + 0.012)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+    o.connect(g).connect(out!)
+    o.start(t)
+    o.stop(t + dur)
+  }
 }
 
-type Sound = 'card' | 'flip' | 'chip' | 'chips' | 'win' | 'blackjack' | 'turn' | 'message' | 'notify'
+type Sound = Take | 'win' | 'blackjack' | 'turn' | 'message' | 'notify'
 
 export function play(s: Sound) {
   if (!state.prefs.sound || !ctx || ctx.state !== 'running' || document.hidden) return
-  const t = ctx.currentTime
-  const clack = (at: number, v = 1) => {
-    const p = 0.96 + Math.random() * 0.08
-    tone(at, 0.05, 3100 * p, 0.05 * v, 'triangle')
-    tone(at, 0.035, 5200 * p, 0.03 * v)
-    hiss(at, 0.03, 4200, 2, 0.09 * v)
-  }
   switch (s) {
-    case 'card':
-      hiss(t, 0.13, 2600, 0.8, 0.13, 900)
-      hiss(t + 0.11, 0.05, 700, 1.2, 0.16)
-      break
-    case 'flip':
-      hiss(t, 0.07, 3400, 1, 0.12, 1600)
-      hiss(t + 0.09, 0.05, 900, 1.2, 0.15)
-      break
-    case 'chip':
-      clack(t)
-      break
-    case 'chips':
-      for (let i = 0; i < 5; i++) clack(t + i * 0.055, 0.8)
-      break
     case 'win':
-      for (let i = 0; i < 4; i++) clack(t + i * 0.06, 0.8)
-      tone(t, 0.5, 659, 0.045)
-      tone(t + 0.1, 0.6, 988, 0.045)
-      break
+      take('gain', 0.1)
+      take('chip', 0.32)
+      tone(0, 0.5, 659, 0.07)
+      return tone(0.1, 0.7, 988, 0.07)
     case 'blackjack':
-      ;[523, 659, 784, 1047].forEach((f, i) => tone(t + i * 0.09, 0.7, f, 0.05))
-      break
+      take('gain', 0.25)
+      take('gain', 0.5)
+      return [523, 659, 784, 1047, 1319].forEach((f, i) => tone(i * 0.08, 0.9, f, 0.07))
     case 'turn':
-      tone(t, 0.25, 880, 0.05)
-      break
+      return tone(0, 0.3, 880, 0.06)
     case 'message':
-      tone(t, 0.12, 1180, 0.035)
-      break
+      return tone(0, 0.14, 1180, 0.05)
     case 'notify':
-      tone(t, 0.2, 784, 0.05)
-      tone(t + 0.12, 0.3, 1047, 0.05)
+      tone(0, 0.22, 784, 0.07)
+      return tone(0.12, 0.35, 1047, 0.07)
+    case 'shuffle':
+      return take('shuffle', 0, 1.4)
+    default:
+      take(s)
   }
 }
 
