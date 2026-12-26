@@ -165,42 +165,38 @@ export function play(s: Sound) {
 }
 
 /** L'entrée du boss : la voix, puis le drop de la musique à cet instant précis du fichier. */
-const DROP = 6.1
+export const DROP = 6.1
 let entrance: Promise<AudioBuffer> | null = null
 let stopEntrance: (() => void) | null = null
 
-/** Chargée en s'asseyant à une table, pour être prête quand le boss arrive. */
+/** Chargée en s'asseyant à un duel, pour être prête quand le boss arrive. */
 export function loadEntrance() {
   if (!ctx || entrance) return entrance
-  entrance = fetch('/sounds/boss-2.mp3')
+  entrance = fetch('/sounds/boss-3.mp3')
     .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('boss'))))
     .then((b) => ctx!.decodeAudioData(b))
   entrance.catch(() => (entrance = null))
   return entrance
 }
 
-/** Lance l'entrée et rend le nombre de millisecondes avant le drop, ou null si le son ne peut pas partir. */
-export async function playEntrance(wanted: () => boolean): Promise<number | null> {
-  const audible = () => state.prefs.sound && ctx?.state === 'running' && !document.hidden
-  if (!audible()) return null
-  const late = new Promise<null>((r) => setTimeout(r, 3000, null))
-  const buffer = await Promise.race([loadEntrance(), late]).catch(() => null)
-  if (!buffer || !audible() || !wanted()) return null
+/** Lance l'entrée là où en est la vidéo, et rend le nombre de millisecondes avant le drop, ou null si le son ne peut pas partir. */
+export function playEntrance(buffer: AudioBuffer | null, from: number): number | null {
+  if (!buffer || !state.prefs.sound || ctx?.state !== 'running' || document.hidden) return null
   const c = ctx!
   const src = c.createBufferSource()
   const g = c.createGain()
   src.buffer = buffer
   // Sans passer par le compresseur, qui écraserait le drop.
   src.connect(g).connect(c.destination)
-  const t = c.currentTime + 0.05
-  src.start(t)
+  const late = c.outputLatency || 0
+  src.start(c.currentTime + 0.05, from + 0.05 + late)
   stopEntrance = () => {
     g.gain.setTargetAtTime(0, c.currentTime, 0.12)
     src.stop(c.currentTime + 0.8)
     stopEntrance = null
   }
   src.onended = () => (stopEntrance = null)
-  return (0.05 + DROP + (c.outputLatency || 0)) * 1000
+  return (DROP - from) * 1000
 }
 export const hushEntrance = () => stopEntrance?.()
 

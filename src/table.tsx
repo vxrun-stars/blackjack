@@ -5,10 +5,10 @@ import {
   CHIPS, duelMax, MAX_BET, MAX_SEATS, MAX_SIDE, MIN_BET, REACTIONS,
   type CardView, type HandView, type SeatView, type Side, type TableView,
 } from '../shared/protocol'
-import { BossEvent, Name, Score, type BossScene } from './boss'
+import { BossEvent, loadScene, Name, Score, type BossScene } from './boss'
 import { Chip, forgetPlaces, PlayingCard, setChipOrigin, Stack, toChips } from './cards'
 import { burst, flyChips } from './fx'
-import { buzz, hushEntrance, loadEntrance, play } from './sound'
+import { buzz, hushEntrance, play } from './sound'
 import { act, leaveRoom, set, setPrefs, share, tell, useStore } from './store'
 import { Avatar, BotIcon, Button, ChipDot, Count, fmt, Icon, Sheet } from './ui'
 
@@ -353,9 +353,9 @@ export function Table() {
   // Contre le boss : la grande entrée au premier match, puis la fin, une fois la dernière donne lue.
   const [scene, setScene] = useState<BossScene | null>(null)
   useEffect(() => {
-    void loadEntrance()?.catch(() => {})
+    if (t?.mode === 'duel') loadScene()
     return hushEntrance
-  }, [])
+  }, [t?.mode])
   const match = t?.match
   const stage = (kind: BossScene['kind']) => {
     const nameOf = (id: string) => t!.seats.find((x) => x.id === id)?.name ?? ''
@@ -452,7 +452,7 @@ export function Table() {
   const biddable = (betting || again) && amounts.main >= MIN_BET && all <= chips && amounts.main <= cap
 
   return (
-    <div class={`table ${sweep ? 'sweep' : ''} ${busy ? 'busy' : ''} ${t.match ? 'boss' : ''}`} data-felt={s.prefs.felt} data-back={back}>
+    <div class={`table ${sweep ? 'sweep' : ''} ${busy ? 'busy' : ''} ${t.match || me.boss ? 'boss' : ''}`} data-felt={s.prefs.felt} data-back={back}>
       {bar}
       <div class="felt">
         <div class="shoe-box" aria-hidden="true"><div id="shoe"><i /><i /><i /></div></div>

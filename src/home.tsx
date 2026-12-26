@@ -64,11 +64,12 @@ export function Home({ goFriends }: { goFriends: () => void }) {
 
       <section class="hero">
         <div class="fan" aria-hidden="true">
-          <div><Face r="Q" s="h" /></div>
-          <div><Face r="J" s="s" /></div>
-          <div><Face r="A" s="h" /></div>
+          {me?.boss && <i class="halo" />}
+          <div><Face r={me?.boss ? 'A' : 'Q'} s={me?.boss ? 's' : 'h'} /></div>
+          {me?.boss ? <img src="/boss/buste-1.webp" alt="" /> : <div><Face r="J" s="s" /></div>}
+          <div><Face r={me?.boss ? 'K' : 'A'} s={me?.boss ? 's' : 'h'} /></div>
         </div>
-        <h1>Qui est en face ?</h1>
+        <h1>{me?.boss ? 'Qui ose te défier ?' : 'Qui est en face ?'}</h1>
         <div class="choices" aria-busy={busy}>
           <button type="button" class="choice glass" onClick={() => create('bot')}>
             <i><BotIcon size={26} /></i><b>Le bot</b><small>Tout de suite, seul ou avec des amis à côté</small>

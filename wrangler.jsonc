@@ -18,7 +18,7 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Player", "Room"] }, { "tag": "v2", "new_sqlite_classes": ["Login"] }],
   // Code ami du patron : contre lui, la partie devient un événement. Vide, personne n'est le boss.
-  "vars": { "BOSS": "" },
+  "vars": { "BOSS": "AAD5Z9SP", "BOSS_HASH": "63c1a2e9eb85f1f0f2aa49a94ecf7c1d37517a8c168b12a9a606e53e0e41c08f" },
   "ratelimits": [
     { "name": "SIGNUP_LIMIT", "namespace_id": "2101", "simple": { "limit": 10, "period": 60 } },
     { "name": "API_LIMIT", "namespace_id": "2102", "simple": { "limit": 60, "period": 60 } }

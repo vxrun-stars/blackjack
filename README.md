@@ -44,4 +44,6 @@ Figures des cartes : [Dmitry Fomin](https://commons.wikimedia.org/wiki/Category:
 
 ## Le boss
 
-Le patron du jeu est le compte dont le code ami est dans `BOSS` (`wrangler.jsonc`). Vide, personne n’est le boss.
+Le patron du jeu est le compte dont le code ami est dans `BOSS` (`wrangler.jsonc`). Vide, personne n’est le boss. `BOSS_HASH` est l’empreinte de son code secret : le compte s’ouvre à sa première connexion, avec les mêmes jetons que tout le monde.
+
+L’entrée (`src/boss.tsx`) enchaîne un film, le drop de la musique et un coffre en 3D (`src/vault.ts`, Three.js et GSAP), chargés seulement en duel.

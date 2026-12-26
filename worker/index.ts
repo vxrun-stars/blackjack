@@ -1,4 +1,4 @@
-import { CODE_ALPHABET, cleanCode, COLORS, type Mode } from '../shared/protocol'
+import { BOSS_NAME, CODE_ALPHABET, cleanCode, COLORS, type Mode } from '../shared/protocol'
 import { randomInt } from '../shared/engine'
 import type { Login } from './keys'
 import type { Player } from './player'
@@ -16,6 +16,8 @@ export interface Env {
   API_LIMIT: RateLimit
   /** Code ami du patron. Vide : aucun boss. */
   BOSS?: string
+  /** Empreinte SHA-256 de son code : son compte s'ouvre à la première connexion. */
+  BOSS_HASH?: string
 }
 
 export const randomCode = (n: number) =>
@@ -36,8 +38,16 @@ export const fail = (status: number, error: string) => Response.json({ error }, 
 async function whoIs(credentials: string | null | undefined, env: Env) {
   const [id, secret] = (credentials ?? '').split('.')
   if (!id || !secret || cleanCode(id, 8) !== id || id.length !== 8) return null
-  return env.PLAYERS.getByName(id).login(secret)
+  const player = env.PLAYERS.getByName(id)
+  const me = await player.login(secret)
+  if (me || id !== env.BOSS || !env.BOSS_HASH || (await sha256(secret)) !== env.BOSS_HASH) return me
+  // Même départ que tout le monde : les mêmes jetons, les mêmes missions.
+  await player.create(id, BOSS_NAME, COLORS[0]!, null, secret)
+  return player.login(secret)
 }
+
+const sha256 = async (s: string) =>
+  [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('')
 
 export default {
   async fetch(req, env): Promise<Response> {

@@ -104,10 +104,10 @@ export const LOGO_PATH =
 
 // ————— Briques —————
 
-export function Avatar({ p, size = 44, dot }: { p: { name: string; color: string }; size?: number; dot?: boolean }) {
+export function Avatar({ p, size = 44, dot }: { p: { name: string; color: string; boss?: boolean }; size?: number; dot?: boolean }) {
   return (
-    <span class="avatar" style={{ '--c': p.color, width: `${size}px`, height: `${size}px`, fontSize: `${size * 0.42}px` }} aria-hidden="true">
-      {[...p.name][0]?.toLocaleUpperCase('fr')}
+    <span class={`avatar ${p.boss ? 'royal' : ''}`} style={{ '--c': p.color, width: `${size}px`, height: `${size}px`, fontSize: `${size * 0.42}px` }} aria-hidden="true">
+      {p.boss ? <i class="face"><img src="/boss/tete-1.webp" alt="" /></i> : [...p.name][0]?.toLocaleUpperCase('fr')}
       {dot && <i class="dot" />}
     </span>
   )

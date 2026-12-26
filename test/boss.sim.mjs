@@ -30,6 +30,7 @@ async function duel(i) {
       ready(ws)
       const s = t.seats.find((x) => x.id === id)
       check(t.seats.every((x) => !!x.boss === (x.id === BOSS)), 'mauvais joueur en or')
+      check(t.seats.every((x) => !x.boss || x.name === 'Le Grand Monarque'), 'le boss n’a pas son nom')
       if (t.seats.length < 2) return check(!t.match, 'match sans adversaire')
       if (end) return void (next ??= t.phase === 'bet' ? t.match : null)
       check(t.match?.first, 'pas de match ouvert')

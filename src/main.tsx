@@ -36,6 +36,12 @@ function App() {
   const [gate, setGate] = useState(needsInstall)
   const [tab, setTab] = useState<Tab>('play')
 
+  // Le compte du boss habille toute l'app en noir et or.
+  useEffect(() => {
+    document.documentElement.toggleAttribute('data-boss', !!s.me?.boss)
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', s.me?.boss ? '#0a0602' : '#070c1d')
+  }, [s.me?.boss])
+
   const ready = !gate && !!s.account && s.online && !!s.me
   useEffect(() => {
     if (!ready || !link) return

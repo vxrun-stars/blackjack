@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers'
 import {
   BACKS,
   BADGE_TIME,
+  BOSS_NAME,
   cleanCode,
   hasBadge,
   MIN_BET,
@@ -84,9 +85,8 @@ export class Player extends DurableObject<Env> {
 
   // ————— Appelé par le Worker et par les tables —————
 
-  create(id: string, name: string, color: string, sponsor: Person | null = null): string | null {
+  create(id: string, name: string, color: string, sponsor: Person | null = null, secret = randomCode(16)): string | null {
     if (this.me) return null
-    const secret = randomCode(16)
     this.me = {
       ...fresh(),
       id,
@@ -490,7 +490,8 @@ export class Player extends DurableObject<Env> {
     return this.ctx.getWebSockets().some((w) => w !== except && w.readyState === WebSocket.OPEN)
   }
 
-  private honours = () => ({ boss: this.me!.id === this.env.BOSS || undefined, badge: hasBadge(this.me!) ? this.me!.badge : undefined })
+  /** Le boss joue avec les mêmes jetons et les mêmes gains : seuls son nom et son allure changent. */
+  private honours = () => ({ ...(this.me!.id === this.env.BOSS && { name: BOSS_NAME, boss: true }), badge: hasBadge(this.me!) ? this.me!.badge : undefined })
 
   private card(except?: WebSocket): Person {
     const { id, name, color, chips, room } = this.me!

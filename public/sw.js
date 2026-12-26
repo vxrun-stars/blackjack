@@ -34,7 +34,7 @@ self.addEventListener('fetch', (e) => {
   if (request.method !== 'GET' || url.origin !== location.origin || /^\/(api|ws)\//.test(url.pathname)) return
   if (request.mode === 'navigate') {
     e.respondWith(fetch(request).then((r) => keep('/', r)).catch(() => caches.match('/')))
-  } else if (/^\/(assets|cards|sounds)\//.test(url.pathname)) {
+  } else if (/^\/(assets|cards|sounds|boss)\//.test(url.pathname)) {
     e.respondWith(caches.match(request).then((hit) => hit ?? fetch(request).then((r) => keep(request, r))))
   }
 })

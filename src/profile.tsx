@@ -61,11 +61,20 @@ export function Profile() {
   return (
     <>
       <h1 class="title">Profil</h1>
+      {me.boss ? (
+        <div class="throne">
+          <i class="halo" aria-hidden="true" />
+          <img src="/boss/buste-1.webp" alt="" />
+          <h2 class="gold">{me.name}</h2>
+          <p><span class="balance"><ChipDot /><Count value={me.chips} /></span><b>Le boss</b></p>
+        </div>
+      ) : (
       <button type="button" class="me-card" onClick={() => setSheet('edit')}>
         <Avatar p={me} size={64} />
         <span><b><Name p={me} /></b><span class="balance"><ChipDot /><Count value={me.chips} /></span></span>
         <em>Modifier</em>
       </button>
+      )}
       {hasBadge(me) && (
         <div class="row-card won-badge">
           <Medal size={44} />

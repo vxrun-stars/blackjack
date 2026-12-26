@@ -33,6 +33,8 @@ export const cleanCode = (s: string, max: number) =>
   [...s.toUpperCase()].filter((c) => CODE_ALPHABET.includes(c)).slice(0, max).join('')
 
 /** Contre le boss, un match se joue au premier à trois donnes gagnées. Le battre donne un badge pour 72 h. */
+/** Le pseudo du compte désigné par BOSS, imposé par le serveur. */
+export const BOSS_NAME = 'Le Grand Monarque'
 export const BOSS_WINS = 3
 export const BADGE_TIME = 72 * 3600_000
 export const hasBadge = (p: { badge?: number }) => (p.badge ?? 0) > Date.now()
