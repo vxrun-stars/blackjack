@@ -1,7 +1,9 @@
 import { DurableObject } from 'cloudflare:workers'
 import {
   BACKS,
+  BADGE_TIME,
   cleanCode,
+  hasBadge,
   MIN_BET,
   SPONSOR_GIFT,
   SPONSOR_HANDS,
@@ -49,6 +51,8 @@ interface Account {
   outgoing: Record<string, Person>
   /** Derniers gains crédités, pour qu'un renvoi ne paie jamais deux fois. */
   paid: string[]
+  /** Fin du badge gagné contre le boss. */
+  badge?: number
   sponsor: string | null
   /** Le parrain a bien reçu sa prime. */
   sponsorPaid: boolean
@@ -134,6 +138,10 @@ export class Player extends DurableObject<Env> {
       s.blackjacks += delta.blackjacks
       s.best = Math.max(s.best, delta.net)
       this.progress(delta)
+      if (delta.beatBoss) {
+        this.me.badge = Date.now() + BADGE_TIME
+        this.ctx.waitUntil(this.tellFriends())
+      }
     }
     this.save()
     if (this.me.sponsor && !this.me.sponsorPaid && this.me.stats.hands >= SPONSOR_HANDS) this.ctx.waitUntil(this.thankSponsor())
@@ -482,9 +490,11 @@ export class Player extends DurableObject<Env> {
     return this.ctx.getWebSockets().some((w) => w !== except && w.readyState === WebSocket.OPEN)
   }
 
+  private honours = () => ({ boss: this.me!.id === this.env.BOSS || undefined, badge: hasBadge(this.me!) ? this.me!.badge : undefined })
+
   private card(except?: WebSocket): Person {
     const { id, name, color, chips, room } = this.me!
-    return { id, name, color, chips, room, online: this.online(except) }
+    return { id, name, color, chips, room, online: this.online(except), ...this.honours() }
   }
 
   private send(m: MeOut) {
@@ -509,6 +519,7 @@ export class Player extends DurableObject<Env> {
       color: m.color,
       chips: m.chips,
       stats: m.stats,
+      ...this.honours(),
       wheelReady: m.daily !== today(),
       missions: missions.map(({ id, label, goal, gain }) => ({ id, label, goal, gain, done: m.missions.progress[id] ?? 0, claimed: m.missions.claimed.includes(id) })),
       quiz: {

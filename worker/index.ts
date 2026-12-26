@@ -14,6 +14,8 @@ export interface Env {
   ROOMS: DurableObjectNamespace<Room>
   SIGNUP_LIMIT: RateLimit
   API_LIMIT: RateLimit
+  /** Code ami du patron. Vide : aucun boss. */
+  BOSS?: string
 }
 
 export const randomCode = (n: number) =>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { BACKS, cleanCode, SPONSOR_GIFT, SPONSOR_HANDS, WELCOME_GIFT, type Person } from '../shared/protocol'
 import { copy, findRoom, share, tell, toast, useStore } from './store'
+import { Name } from './boss'
 import { Back } from './cards'
 import { Avatar, Button, ChipDot, CodeInput, fmt, Icon, Sheet } from './ui'
 
@@ -95,7 +96,7 @@ export function Friends() {
             {me.incoming.map((f) => (
               <li key={f.id}>
                 <Avatar p={f} />
-                <span><b>{f.name}</b><small>veut jouer avec toi</small></span>
+                <span><b><Name p={f} /></b><small>veut jouer avec toi</small></span>
                 <button type="button" class="round" aria-label={`Refuser ${f.name}`} onClick={() => tell({ t: 'decline', id: f.id })}><Icon name="close" size={18} /></button>
                 <button type="button" class="round solid" aria-label={`Accepter ${f.name}`} onClick={() => tell({ t: 'accept', id: f.id })}><Icon name="check" size={20} /></button>
               </li>
@@ -114,7 +115,7 @@ export function Friends() {
                 <button type="button" disabled={mine} onClick={() => setOpen(f.id)}>
                   <i class="rank">{i + 1}</i>
                   <Avatar p={f} dot={f.online && !mine} />
-                  <span><b>{mine ? 'Toi' : f.name}</b>{!mine && <small>{f.room ? 'À une table' : f.online ? 'En ligne' : 'Hors ligne'}</small>}</span>
+                  <span><b><Name p={f}>{mine ? 'Toi' : f.name}</Name></b>{!mine && <small>{f.room ? 'À une table' : f.online ? 'En ligne' : 'Hors ligne'}</small>}</span>
                   <span class="balance small"><ChipDot />{fmt(f.chips)}</span>
                 </button>
               </li>

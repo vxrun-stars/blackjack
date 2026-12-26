@@ -16,6 +16,8 @@ import {
   type Hand,
 } from '../shared/engine'
 import {
+  BOSS_WINS,
+  BADGE_TIME,
   MAX_BET,
   MAX_SEATS,
   MAX_SIDE,
@@ -23,6 +25,7 @@ import {
   REACTIONS,
   duelMax,
   type ChatLine,
+  type MatchView,
   type Mode,
   type Person,
   type Phase,
@@ -60,6 +63,8 @@ interface Seat {
   /** Heure de déconnexion, ou null si le joueur est là. */
   offAt: number | null
   gone: boolean
+  boss?: boolean
+  badge?: number
 }
 
 interface Payout {
@@ -77,6 +82,7 @@ interface State {
   /** La banque n'a pas répondu à temps : le bot finit sa main selon la règle. */
   bankAuto: boolean
   bankDone?: boolean
+  match?: MatchView | null
   phase: Phase
   round: number
   seats: Seat[]
@@ -183,7 +189,7 @@ export class Room extends DurableObject<Env> {
         s.seats.push(seat)
         this.say(null, `${me.name} s’installe à la table`)
       }
-      Object.assign(seat, { name: me.name, color: me.color, chips: me.chips, offAt: null, gone: false })
+      Object.assign(seat, { name: me.name, color: me.color, chips: me.chips, boss: me.boss, badge: me.badge, offAt: null, gone: false })
       s.emptyAt = null
       this.seatBank()
       this.ctx.acceptWebSocket(server, [me.id])
@@ -351,6 +357,34 @@ export class Room extends DurableObject<Env> {
     if (here.length < 2) s.bank = null
     // L'hôte joue la première donne, l'invité tient la banque.
     else if (!here.some((x) => x.id === s.bank)) s.bank = here[1]!.id
+    this.seatMatch(here)
+  }
+
+  /** Ouvre un match quand le boss est à table ; un nouvel adversaire ou un vainqueur remet le score à zéro. */
+  private seatMatch(here: Seat[]): void {
+    const s = this.s!
+    const boss = here.find((x) => x.boss)
+    const foe = here.find((x) => !x.boss)
+    if (here.length < 2 || !boss || !foe) {
+      s.match = null
+      return
+    }
+    const old = s.match?.boss === boss.id && s.match.foe === foe.id ? s.match : null
+    if (old && !old.winner) return
+    s.match = { id: Date.now(), boss: boss.id, foe: foe.id, score: { [boss.id]: 0, [foe.id]: 0 }, winner: null, first: !old }
+  }
+
+  /** Une donne gagnée contre le boss, ou par lui, fait avancer le match. */
+  private scoreMatch(winner: string): void {
+    const { match, owed, seats } = this.s!
+    if (!match || match.winner || !(winner in match.score)) return
+    if (++match.score[winner]! < BOSS_WINS) return
+    match.winner = winner
+    if (winner !== match.foe) return
+    const pay = owed.findLast((p) => p.id === winner && p.delta)
+    if (pay) pay.delta!.beatBoss = true
+    const seat = seats.find((x) => x.id === winner)
+    if (seat) seat.badge = Date.now() + BADGE_TIME
   }
 
   /** Tout le monde a choisi le turbo : le croupier va deux fois plus vite. */
@@ -548,9 +582,11 @@ export class Room extends DurableObject<Env> {
         amount: s.bankNet,
         delta: { hands: 1, wins: house > 0 ? 1 : 0, blackjacks: bankBJ ? 1 : 0, net: s.bankNet, friend },
       })
+      const player = this.playing()[0]
+      if (house && player) this.scoreMatch(house > 0 ? s.bank : player.id)
     }
     s.phase = 'payout'
-    this.after(this.pace(this.present().length > 1 && s.mode === 'bot' ? PACE.group : PACE.solo))
+    this.after(s.match?.winner ? PACE.group : this.pace(this.present().length > 1 && s.mode === 'bot' ? PACE.group : PACE.solo))
   }
 
   private nextRound(): void {
@@ -756,6 +792,8 @@ export class Room extends DurableObject<Env> {
       bet: x.bet,
       skip: x.skip,
       connected: !x.gone && x.offAt === null,
+      boss: x.boss,
+      badge: x.badge,
       hands: x.hands.map(({ cards, bet, doubled, done, outcome, paid }) => ({ cards, bet, doubled, done, outcome, paid })),
       insurance: x.insurance,
       insurancePaid: x.insurancePaid,
@@ -767,6 +805,7 @@ export class Room extends DurableObject<Env> {
       mode: s.mode,
       bank: s.bank,
       bankNet: s.bankNet,
+      match: s.match ?? null,
       phase: s.phase,
       round: s.round,
       seats,

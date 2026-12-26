@@ -9,6 +9,7 @@ Le blackjack entre amis, en web app à installer sur l’écran d’accueil. En 
 - **Se refaire** : une roue par jour, trois missions, et un défi qui se joue même à zéro jeton
 - **Notifications** : deux par jour au plus, jamais la nuit, plus rien après trois restées sans suite
 - **Entrée par pseudo**, sans adresse ni mot de passe ; un code de secours retrouve le compte sur un autre téléphone
+- **Le boss** : contre le patron du jeu, une entrée en or, un match au premier à trois victoires, et un badge de 72 h pour qui le bat
 - **Parrainage** : 500 jetons pour le filleul, 1 000 pour le parrain après 5 mains, dos de cartes à débloquer
 - **Amis** : code ami, demandes, présence, invitations, classement
 - **Discussion** et réactions à la table
@@ -40,3 +41,7 @@ npm run deploy            # mise en ligne sur Cloudflare
 L’adresse de l’image d’aperçu des liens est dans `index.html` (`og:image`) : à changer avec le nom de domaine.
 
 Figures des cartes : [Dmitry Fomin](https://commons.wikimedia.org/wiki/Category:SVG_English_pattern_playing_cards), domaine public (CC0). Sons des cartes et des jetons : [Kenney](https://kenney.nl), pack Casino Audio (CC0). Police : Bricolage Grotesque (OFL).
+
+## Le boss
+
+Le patron du jeu est le compte dont le code ami est dans `BOSS` (`wrangler.jsonc`). Vide, personne n’est le boss.

@@ -32,6 +32,11 @@ export const REACTIONS = ['👏', '😂', '😱', '🔥', '🍀', '😭'] as con
 export const cleanCode = (s: string, max: number) =>
   [...s.toUpperCase()].filter((c) => CODE_ALPHABET.includes(c)).slice(0, max).join('')
 
+/** Contre le boss, un match se joue au premier à trois donnes gagnées. Le battre donne un badge pour 72 h. */
+export const BOSS_WINS = 3
+export const BADGE_TIME = 72 * 3600_000
+export const hasBadge = (p: { badge?: number }) => (p.badge ?? 0) > Date.now()
+
 export interface Person {
   id: string
   name: string
@@ -39,6 +44,10 @@ export interface Person {
   chips: number
   online: boolean
   room: string | null
+  /** Le patron de Banco. */
+  boss?: boolean
+  /** Fin du badge « a battu le boss ». */
+  badge?: number
 }
 
 export interface Stats {
@@ -76,6 +85,8 @@ export interface MeView {
   color: string
   chips: number
   stats: Stats
+  boss?: boolean
+  badge?: number
   wheelReady: boolean
   missions: MissionView[]
   quiz: QuizView
@@ -130,6 +141,8 @@ export interface SeatView {
   bet: number
   skip: boolean
   connected: boolean
+  boss?: boolean
+  badge?: number
   hands: HandView[]
   insurance: number | null
   insurancePaid: number
@@ -143,6 +156,16 @@ export interface Side {
   trio: number
 }
 
+export interface MatchView {
+  id: number
+  boss: string
+  foe: string
+  score: Record<string, number>
+  winner: string | null
+  /** Premier match entre ces deux joueurs à cette table : on joue la grande entrée. */
+  first: boolean
+}
+
 export interface TableView {
   code: string
   mode: Mode
@@ -150,6 +173,8 @@ export interface TableView {
   bank: string | null
   /** Ce que la banque a gagné ou perdu, une fois la donne réglée. */
   bankNet: number | null
+  /** Seulement en duel contre le boss. */
+  match: MatchView | null
   phase: Phase
   round: number
   seats: SeatView[]

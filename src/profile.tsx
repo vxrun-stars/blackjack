@@ -1,8 +1,9 @@
-import { BACKS } from '../shared/protocol'
+import { BACKS, hasBadge } from '../shared/protocol'
 import { useState } from 'preact/hooks'
 import { pushBlocked, pushOff, pushOn, pushPossible } from './push'
 import { copy, logout, setPrefs, state, tell, useStore, type Prefs } from './store'
 import { Avatar, Button, ChipDot, Count, fmt, Icon, Sheet, Switch } from './ui'
+import { Medal, Name } from './boss'
 import { Back } from './cards'
 import { ColorPicker } from './welcome'
 
@@ -62,9 +63,15 @@ export function Profile() {
       <h1 class="title">Profil</h1>
       <button type="button" class="me-card" onClick={() => setSheet('edit')}>
         <Avatar p={me} size={64} />
-        <span><b>{me.name}</b><span class="balance"><ChipDot /><Count value={me.chips} /></span></span>
+        <span><b><Name p={me} /></b><span class="balance"><ChipDot /><Count value={me.chips} /></span></span>
         <em>Modifier</em>
       </button>
+      {hasBadge(me) && (
+        <div class="row-card won-badge">
+          <Medal size={44} />
+          <span><b>Tu as battu le boss</b><small>Ton badge brille encore {Math.ceil((me.badge! - Date.now()) / 3600_000)} h</small></span>
+        </div>
+      )}
       <dl class="stats">
         <div><dt>Mains jouées</dt><dd>{fmt(hands)}</dd></div>
         <div><dt>Gagnées</dt><dd>{hands ? `${Math.round((wins / hands) * 100)} %` : '–'}</dd></div>

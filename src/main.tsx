@@ -2,6 +2,7 @@ import '@fontsource-variable/bricolage-grotesque/index.css'
 import { render } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { cleanCode } from '../shared/protocol'
+import { Name } from './boss'
 import { Friends } from './friends'
 import { Home } from './home'
 import { Install, needsInstall } from './install'
@@ -85,7 +86,7 @@ function Invitation() {
     <div class="invitation glass" role="alertdialog" aria-label="Invitation">
       <Avatar p={invite.from} size={42} />
       <p>
-        <strong>{invite.from.name}</strong> t’invite à sa table
+        <strong><Name p={invite.from} /></strong> {invite.from.boss ? 'te défie en personne' : 't’invite à sa table'}
       </p>
       <Button class="small ghost" onClick={() => set({ invite: null })}>Non</Button>
       <Button class="small" onClick={() => joinRoom(invite.room)}>Venir</Button>

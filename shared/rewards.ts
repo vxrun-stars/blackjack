@@ -39,6 +39,8 @@ export interface Delta {
   doubles?: number
   sides?: number
   friend?: boolean
+  /** Vient de battre le boss. */
+  beatBoss?: boolean
 }
 
 interface Mission {

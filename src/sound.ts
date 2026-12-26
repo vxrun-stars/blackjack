@@ -81,7 +81,46 @@ function tone(at: number, dur: number, freq: number, vol: number) {
   }
 }
 
-type Sound = Take | 'win' | 'blackjack' | 'turn' | 'message' | 'notify'
+type Sound = Take | 'win' | 'blackjack' | 'turn' | 'message' | 'notify' | 'rumble' | 'treasure'
+
+/** Un coup sourd, dont la note tombe comme une grosse caisse. */
+function thud(at: number, dur: number, vol: number) {
+  const t = ctx!.currentTime + at
+  const o = ctx!.createOscillator()
+  const g = ctx!.createGain()
+  o.frequency.setValueAtTime(130, t)
+  o.frequency.exponentialRampToValueAtTime(38, t + dur * 0.6)
+  g.gain.setValueAtTime(vol, t)
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+  o.connect(g).connect(out!)
+  o.start(t)
+  o.stop(t + dur)
+}
+
+/** Un accord de cuivres : des dents de scie dont le filtre s'ouvre. */
+function brass(at: number, dur: number, notes: number[]) {
+  const t = ctx!.currentTime + at
+  const f = ctx!.createBiquadFilter()
+  const g = ctx!.createGain()
+  f.frequency.setValueAtTime(300, t)
+  f.frequency.exponentialRampToValueAtTime(2600, t + 0.12)
+  f.frequency.exponentialRampToValueAtTime(700, t + dur)
+  g.gain.setValueAtTime(0.0001, t)
+  g.gain.exponentialRampToValueAtTime(0.06, t + 0.04)
+  g.gain.setValueAtTime(0.06, t + dur * 0.6)
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+  f.connect(g).connect(out!)
+  for (const n of notes)
+    for (const detune of [-7, 7]) {
+      const o = ctx!.createOscillator()
+      o.type = 'sawtooth'
+      o.frequency.value = n
+      o.detune.value = detune
+      o.connect(f)
+      o.start(t)
+      o.stop(t + dur)
+    }
+}
 
 export function play(s: Sound) {
   if (!state.prefs.sound || !ctx || ctx.state !== 'running' || document.hidden) return
@@ -102,6 +141,19 @@ export function play(s: Sound) {
     case 'notify':
       tone(0, 0.22, 784, 0.07)
       return tone(0.12, 0.35, 1047, 0.07)
+    case 'rumble':
+      // Le coffre se débat de plus en plus vite.
+      return [0, 0.42, 0.78, 1.04, 1.22, 1.36].forEach((t, i) => {
+        thud(t, 0.4, 0.35 + i * 0.07)
+        take('chip', t)
+      })
+    case 'treasure':
+      thud(0, 1.1, 0.9)
+      brass(0.05, 0.28, [262, 330, 392])
+      brass(0.36, 0.2, [262, 330, 392])
+      brass(0.58, 1.7, [349, 440, 523, 698])
+      for (let i = 0; i < 9; i++) take(i % 3 ? 'chip' : 'gain', 0.1 + i * 0.16)
+      return [1047, 1319, 1568, 2093].forEach((f, i) => tone(0.75 + i * 0.09, 1.1, f, 0.045))
     case 'shuffle':
       return take('shuffle', 0, 1.4)
     default:

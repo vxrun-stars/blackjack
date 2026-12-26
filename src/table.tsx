@@ -5,6 +5,7 @@ import {
   CHIPS, duelMax, MAX_BET, MAX_SEATS, MAX_SIDE, MIN_BET, REACTIONS,
   type CardView, type HandView, type SeatView, type Side, type TableView,
 } from '../shared/protocol'
+import { BossEvent, Name, Score, type BossScene } from './boss'
 import { Chip, forgetPlaces, PlayingCard, setChipOrigin, Stack, toChips } from './cards'
 import { burst, flyChips } from './fx'
 import { buzz, play } from './sound'
@@ -103,7 +104,7 @@ function OtherSeat({ s, table, at }: { s: SeatView; table: TableView; at: number
         ))}
       </div>
       <div class="seat-who"><Avatar p={s} size={38} />{active && <Timer table={table} at={at} />}</div>
-      <b>{s.name}</b>
+      <b><Name p={s} /></b>
       <small class={table.phase === 'payout' && net > 0 ? 'up' : outcome === 'lose' || outcome === 'bust' ? 'down' : ''}>
         {!!s.bet && table.phase !== 'payout' && s.connected && <ChipDot />}{note}
       </small>
@@ -185,7 +186,7 @@ const Pays = ({ title, hint, rows }: { title: string; hint: string; rows: { name
 const payRows = (wins: SideWin[]) => wins.map((w) => ({ name: w.name, pay: `${w.mult} pour 1` }))
 
 function ChatSheet({ onClose }: { onClose: () => void }) {
-  const { chat, me } = useStore()
+  const { chat, me, table } = useStore()
   const [text, setText] = useState('')
   const list = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -214,7 +215,7 @@ function ChatSheet({ onClose }: { onClose: () => void }) {
           const head = !mine && chat[i - 1]?.id !== l.id
           return (
             <div key={l.n} class={`line ${mine ? 'mine' : ''}`}>
-              {head && <small style={{ '--c': l.color }}>{l.name}</small>}
+              {head && <small style={{ '--c': l.color }}><Name p={table?.seats.find((s) => s.id === l.id) ?? l} /></small>}
               <p>{l.text}</p>
             </div>
           )
@@ -245,12 +246,12 @@ const SPOTS: { id: Spot; label: string }[] = [
 const EMPTY: Draft = { main: [], pairs: [], trio: [] }
 
 /** Le ruban imprimé au milieu du tapis. */
-const Ribbon = ({ duel }: { duel: boolean }) => (
+const Ribbon = ({ duel, boss }: { duel: boolean; boss: boolean }) => (
   <svg class="print" viewBox="0 0 360 104" aria-hidden="true">
     <path id="r1" d="M60 27Q180 45 300 27" /><path id="r2" d="M36 55Q180 82 324 55" /><path id="r3" d="M90 91Q180 104 270 91" />
     <path class="edge" d="M44 11Q180 34 316 11V38M44 11V38M26 36Q180 66 334 36V66Q180 96 26 66zM26 42L4 32 13 47 4 61 26 65M334 42L356 32 347 47 356 61 334 65" />
     <text class="p1"><textPath href="#r1" startOffset="50%" text-anchor="middle">BLACKJACK PAIE 3 POUR 2</textPath></text>
-    <text class="p2"><textPath href="#r2" startOffset="50%" text-anchor="middle">{duel ? 'LA BANQUE TOURNE' : 'LE CROUPIER RESTE À 17'}</textPath></text>
+    <text class="p2"><textPath href="#r2" startOffset="50%" text-anchor="middle">{boss ? 'DUEL CONTRE LE BOSS' : duel ? 'LA BANQUE TOURNE' : 'LE CROUPIER RESTE À 17'}</textPath></text>
     <text class="p1"><textPath href="#r3" startOffset="50%" text-anchor="middle">ASSURANCE 2 POUR 1</textPath></text>
   </svg>
 )
@@ -349,6 +350,30 @@ export function Table() {
     if ((me.sideWin?.pairs?.mult ?? 0) >= 25 || (me.sideWin?.trio?.mult ?? 0) >= 30) burst(mine.current)
   }, [sideGain > 0])
 
+  // Contre le boss : la grande entrée au premier match, puis la fin, une fois la dernière donne lue.
+  const [scene, setScene] = useState<BossScene | null>(null)
+  const match = t?.match
+  const stage = (kind: BossScene['kind']) => {
+    const nameOf = (id: string) => t!.seats.find((x) => x.id === id)?.name ?? ''
+    const isBoss = me!.id === match!.boss
+    const [a, b] = [match!.score[me!.id], match!.score[isBoss ? match!.foe : match!.boss]]
+    setScene({ kind, boss: isBoss, bossName: nameOf(match!.boss), foeName: nameOf(match!.foe), score: `${a} à ${b}` })
+  }
+  useEffect(() => {
+    if (!match?.first || !me || t?.phase !== 'bet' || sessionStorage.getItem('banco.match') === String(match.id)) return
+    sessionStorage.setItem('banco.match', String(match.id))
+    if (Object.values(match.score).every((n) => !n)) stage('intro')
+  }, [match?.id])
+  useEffect(() => {
+    if (!match?.winner || !me) return
+    const timer = setTimeout(() => stage(match.winner === me.id ? 'won' : 'lost'), 1500)
+    return () => clearTimeout(timer)
+  }, [match?.winner])
+  // La partie n'attend pas : dès que c'est à moi, la scène s'efface.
+  useEffect(() => {
+    if (scene && (myTurn || t?.phase === 'insurance' || (scene.kind === 'intro' && t?.phase !== 'bet'))) setScene(null)
+  }, [myTurn, t?.phase])
+
   const canAct = (a: Action) => myTurn && !sweep && sent !== live && t.actions.includes(a)
   const doAct = (a: Action) => {
     if (!canAct(a) || !act({ t: 'act', a })) return
@@ -423,15 +448,16 @@ export function Table() {
   const biddable = (betting || again) && amounts.main >= MIN_BET && all <= chips && amounts.main <= cap
 
   return (
-    <div class={`table ${sweep ? 'sweep' : ''} ${busy ? 'busy' : ''}`} data-felt={s.prefs.felt} data-back={back}>
+    <div class={`table ${sweep ? 'sweep' : ''} ${busy ? 'busy' : ''} ${t.match ? 'boss' : ''}`} data-felt={s.prefs.felt} data-back={back}>
       {bar}
       <div class="felt">
         <div class="shoe-box" aria-hidden="true"><div id="shoe"><i /><i /><i /></div></div>
+        {t.match && <Score match={t.match} me={me.id} />}
 
         <section class={`zone facing n${banker ? rival?.hands.length ?? 0 : 1}`} ref={facing} aria-label={rival ? rival.name : 'Croupier'}>
           <p class="who">
             {rival ? <Avatar p={rival} size={24} /> : <i class="bot">{t.mode === 'duel' ? <Icon name="friends" size={16} /> : <BotIcon size={16} />}</i>}
-            <b>{rival ? rival.name : t.mode === 'duel' ? 'Ton ami' : 'Croupier'}</b>
+            <b>{rival ? <Name p={rival} /> : t.mode === 'duel' ? 'Ton ami' : 'Croupier'}</b>
             {rival && <small>{!rival.connected ? 'reconnexion…' : t.bank === rival.id ? 'tient la banque' : 'joue'}</small>}
           </p>
           <div class="hands">{banker && rival ? <PlayerHands s={rival} t={t} big /> : bankHand}</div>
@@ -440,7 +466,7 @@ export function Table() {
         </section>
 
         <div class="middle">
-          {(!others.length || rival) && !alone && <Ribbon duel={t.mode === 'duel'} />}
+          {(!others.length || rival) && !alone && <Ribbon duel={t.mode === 'duel'} boss={!!t.match} />}
           {net !== null && !sweep && !busy && (
             <p class={`result glass ${net > 0 ? 'up' : net < 0 ? 'down' : ''}`} role="status">
               <b class="num">{net ? signed(net) : 'Égalité'}</b>
@@ -554,6 +580,7 @@ export function Table() {
           </div>
         </Sheet>
       )}
+      {scene && <BossEvent key={scene.kind} scene={scene} onDone={() => setScene(null)} />}
       {s.chatOpen && <ChatSheet onClose={() => openChat(false)} />}
       {sheet === 'leave' && (
         <Sheet title="Quitter la table ?" onClose={() => setSheet(null)}>

@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks'
 import { cleanCode, MIN_BET, SPONSOR_GIFT, type Mode } from '../shared/protocol'
+import { Name } from './boss'
 import { Face } from './cards'
 import { inviteFriend } from './friends'
 import { BackupSheet } from './profile'
@@ -105,7 +106,7 @@ export function Home({ goFriends }: { goFriends: () => void }) {
             {online.map((f) => (
               <li key={f.id}>
                 <Avatar p={f} dot />
-                <span><b>{f.name}</b><small>{f.room ? 'À une table' : 'Dans l’app'}</small></span>
+                <span><b><Name p={f} /></b><small>{f.room ? 'À une table' : 'Dans l’app'}</small></span>
                 {f.room && (
                   <Button class="small" onClick={() => findRoom(f.room!).catch((e: Error) => toast(e.message, 'error'))}>Rejoindre</Button>
                 )}
