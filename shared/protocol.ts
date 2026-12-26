@@ -69,11 +69,6 @@ export interface PushSub {
   auth: string
 }
 
-/** Moyens de connexion branchés sur ce serveur. */
-export interface Providers {
-  mail: boolean
-}
-
 /** Ce que l'app sait de moi et de mes amis. */
 export interface MeView {
   id: string
@@ -86,8 +81,6 @@ export interface MeView {
   quiz: QuizView
   /** Notifications actives sur au moins un appareil. */
   push: boolean
-  /** Adresses mail qui ouvrent ce compte. */
-  logins: string[]
   /** Filleuls inscrits, et filleuls qui ont assez joué pour compter. */
   referred: number
   referrals: number

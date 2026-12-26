@@ -1,9 +1,7 @@
 import { BACKS } from '../shared/protocol'
-import { useEffect, useState } from 'preact/hooks'
-import type { Providers } from '../shared/protocol'
-import { Login } from './login'
+import { useState } from 'preact/hooks'
 import { pushBlocked, pushOff, pushOn, pushPossible } from './push'
-import { copy, finish, logout, providers, setPrefs, state, tell, useStore, type Prefs } from './store'
+import { copy, logout, setPrefs, state, tell, useStore, type Prefs } from './store'
 import { Avatar, Button, ChipDot, Count, fmt, Icon, Sheet, Switch } from './ui'
 import { Back } from './cards'
 import { ColorPicker } from './welcome'
@@ -35,7 +33,7 @@ function EditSheet({ onClose }: { onClose: () => void }) {
   )
 }
 
-function BackupSheet({ onClose }: { onClose: () => void }) {
+export function BackupSheet({ onClose }: { onClose: () => void }) {
   const { account } = useStore()
   const [sure, setSure] = useState(false)
   if (!account) return null
@@ -45,7 +43,7 @@ function BackupSheet({ onClose }: { onClose: () => void }) {
       <div class="sheet-body">
         <p class="muted">Il sert à retrouver ton compte sur un autre téléphone. Garde-le pour toi : avec lui, on peut jouer à ta place.</p>
         <p class="field mono secret">{code}</p>
-        <Button class="big" onClick={() => copy(code, 'Code copié')}><Icon name="copy" size={20} /> Copier</Button>
+        <Button class="big" onClick={() => { void copy(code, 'Code copié'); setPrefs({ codeAsked: true }) }}><Icon name="copy" size={20} /> Copier</Button>
         <Button class={`big ${sure ? 'danger' : 'ghost'}`} onClick={() => (sure ? void pushOff().then(logout) : setSure(true))}>
           {sure ? 'J’ai noté mon code, me déconnecter' : 'Se déconnecter de cet appareil'}
         </Button>
@@ -56,9 +54,7 @@ function BackupSheet({ onClose }: { onClose: () => void }) {
 
 export function Profile() {
   const { me, prefs, pushHere } = useStore()
-  const [sheet, setSheet] = useState<'edit' | 'backup' | 'login' | null>(null)
-  const [on, setOn] = useState<Providers | null>(null)
-  useEffect(() => void providers().then(setOn, () => {}), [])
+  const [sheet, setSheet] = useState<'edit' | 'backup' | null>(null)
   if (!me) return <h1 class="title">Profil</h1>
   const { hands, wins, blackjacks, best } = me.stats
   return (
@@ -117,30 +113,15 @@ export function Profile() {
               <Switch label="Notifications" on={pushHere} onChange={(v) => void (v ? pushOn() : pushOff())} />
             </li>
           )}
-          {on?.mail && (
-            <li class="tap">
-              <button type="button" onClick={() => setSheet('login')}>
-                <span><b>Mail</b><small>{me.logins.length ? me.logins.join(', ') : 'Relie ton mail pour ne pas perdre tes jetons'}</small></span><Icon name="chevron" size={18} />
-              </button>
-            </li>
-          )}
           <li class="tap">
             <button type="button" onClick={() => setSheet('backup')}>
-              <span><b>Code de secours</b><small>Pour retrouver ton compte ailleurs</small></span><Icon name="chevron" size={18} />
+              <span><b>Code de secours</b><small>Note-le : sans lui, un compte perdu ne revient pas</small></span><Icon name="chevron" size={18} />
             </button>
           </li>
         </ul>
       </section>
       <p class="fine">Jetons fictifs, sans aucune valeur. Figures des cartes : Dmitry Fomin (domaine public). Sons : Kenney (domaine public).</p>
       {sheet === 'edit' && <EditSheet onClose={() => setSheet(null)} />}
-      {sheet === 'login' && (
-        <Sheet title="Relier mon mail" onClose={() => setSheet(null)}>
-          <div class="sheet-body">
-            <p class="muted">Tu retrouveras ce compte et ses jetons sur n’importe quel téléphone.</p>
-            <Login onTicket={async (t) => { await finish(t); setSheet(null) }} />
-          </div>
-        </Sheet>
-      )}
       {sheet === 'backup' && <BackupSheet onClose={() => setSheet(null)} />}
     </>
   )

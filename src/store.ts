@@ -1,6 +1,6 @@
 import { useEffect, useReducer } from 'preact/hooks'
 import type { Action } from '../shared/engine'
-import type { Back, ChatLine, MeIn, MeOut, MeView, Mode, Person, Providers, RoomIn, RoomOut, TableView } from '../shared/protocol'
+import type { Back, ChatLine, MeIn, MeOut, MeView, Mode, Person, RoomIn, RoomOut, TableView } from '../shared/protocol'
 import { WELCOME_GIFT } from '../shared/protocol'
 import { play } from './sound'
 
@@ -12,6 +12,8 @@ export interface Prefs {
   back: Back
   /** On n'a proposé les notifications qu'une fois. */
   pushAsked: boolean
+  /** Le code de secours a été copié, ou le rappel écarté. */
+  codeAsked: boolean
 }
 
 export interface Toast {
@@ -67,7 +69,7 @@ export const state: State = {
   spin: null,
   answered: null,
   pushHere: false,
-  prefs: load<Prefs>('banco.prefs', { sound: true, advice: false, felt: 'nuit', turbo: false, back: 'rouge', pushAsked: false }),
+  prefs: load<Prefs>('banco.prefs', { sound: true, advice: false, felt: 'nuit', turbo: false, back: 'rouge', pushAsked: false, codeAsked: false }),
 }
 
 const listeners = new Set<() => void>()
@@ -125,23 +127,10 @@ function enter(account: { id: string; secret: string }) {
   meSocket.open('me')
 }
 
-export async function signup(name: string, color: string, invite: string, ticket?: string) {
-  const { sponsor, ...account } = await api<{ id: string; secret: string; sponsor: string | null }>('signup', 'POST', { name, color, invite, ticket })
+export async function signup(name: string, color: string, invite: string) {
+  const { sponsor, ...account } = await api<{ id: string; secret: string; sponsor: string | null }>('signup', 'POST', { name, color, invite })
   enter(account)
   if (sponsor) toast(`${sponsor} t’offre ${WELCOME_GIFT} jetons de bienvenue`, 'ok')
-}
-
-export const providers = () => api<Providers>('auth')
-export const mailCode = (email: string) => api('auth/mail', 'POST', { email })
-export const checkMail = async (email: string, code: string) => (await api<{ ticket: string }>('auth/mail/check', 'POST', { email, code })).ticket
-
-/** Échange une connexion vérifiée : entre dans le compte, le relie à celui déjà ouvert, ou dit qu'il est à créer. */
-export async function finish(ticket: string): Promise<'fresh' | 'in'> {
-  const r = await api<{ fresh?: true; linked?: string; id: string; secret: string }>('auth/finish', 'POST', { ticket })
-  if (r.fresh) return 'fresh'
-  if (r.linked) toast('C’est relié à ton compte.', 'ok')
-  else enter({ id: r.id, secret: r.secret })
-  return 'in'
 }
 
 export async function recover(code: string) {

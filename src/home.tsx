@@ -2,8 +2,9 @@ import { useState } from 'preact/hooks'
 import { cleanCode, MIN_BET, SPONSOR_GIFT, type Mode } from '../shared/protocol'
 import { Face } from './cards'
 import { inviteFriend } from './friends'
+import { BackupSheet } from './profile'
 import { Rewards } from './rewards'
-import { createRoom, findRoom, toast, useStore } from './store'
+import { createRoom, findRoom, setPrefs, toast, useStore } from './store'
 import { Avatar, BotIcon, Button, ChipDot, CodeInput, Count, fmt, Icon, Logo, Sheet } from './ui'
 
 export function JoinSheet({ onClose }: { onClose: () => void }) {
@@ -35,7 +36,8 @@ export function JoinSheet({ onClose }: { onClose: () => void }) {
 }
 
 export function Home({ goFriends }: { goFriends: () => void }) {
-  const { me } = useStore()
+  const { me, prefs } = useStore()
+  const [backup, setBackup] = useState(false)
   const [joining, setJoining] = useState(false)
   const [busy, setBusy] = useState(false)
   const create = async (mode: Mode) => {
@@ -87,6 +89,15 @@ export function Home({ goFriends }: { goFriends: () => void }) {
         </button>
       )}
 
+      {me && me.stats.hands >= 10 && !prefs.codeAsked && (
+        <div class="row-card ask">
+          <Icon name="lock" size={26} />
+          <span><b>Garde ton compte</b><small>Note ton code, en cas de nouveau téléphone.</small></span>
+          <button type="button" class="link" onClick={() => setPrefs({ codeAsked: true })}>Non</button>
+          <Button class="small" onClick={() => setBackup(true)}>Voir</Button>
+        </div>
+      )}
+
       <section class="block">
         <h2>En ligne</h2>
         {online.length ? (
@@ -108,6 +119,7 @@ export function Home({ goFriends }: { goFriends: () => void }) {
           </button>
         )}
       </section>
+      {backup && <BackupSheet onClose={() => setBackup(false)} />}
       {joining && <JoinSheet onClose={() => setJoining(false)} />}
     </>
   )

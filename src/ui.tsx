@@ -241,12 +241,12 @@ export function Sheet({ title, onClose, children, class: c = '' }: { title: stri
 }
 
 /** Saisie d'un code en cases, avec un seul vrai champ derrière (collage et clavier marchent). */
-export function CodeInput({ length, value, onInput, label, digits }: { length: number; value: string; onInput: (v: string) => void; label: string; digits?: boolean }) {
+export function CodeInput({ length, value, onInput, label }: { length: number; value: string; onInput: (v: string) => void; label: string }) {
   const ref = useRef<HTMLInputElement>(null)
   useEffect(() => ref.current?.focus({ preventScroll: true }), [])
   return (
     <label class="code" style={{ '--n': length }}>
-      <input ref={ref} value={value} aria-label={label} inputMode={digits ? 'numeric' : 'text'} autocomplete={digits ? 'one-time-code' : 'off'} autocapitalize="characters" autocorrect="off"
+      <input ref={ref} value={value} aria-label={label} inputMode="text" autocomplete="off" autocapitalize="characters" autocorrect="off"
         spellcheck={false} enterkeyhint="go" onInput={(e) => onInput(e.currentTarget.value)} />
       {Array.from({ length }, (_, i) => (
         <span key={i} class={i === Math.min(value.length, length - 1) ? 'cur' : ''}>

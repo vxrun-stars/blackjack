@@ -1,8 +1,7 @@
-import { useEffect, useState } from 'preact/hooks'
-import { cleanCode, COLORS, START_CHIPS, WELCOME_GIFT, type Providers } from '../shared/protocol'
-import { Login } from './login'
-import { finish, providers, recover, signup, toast } from './store'
-import { Avatar, Button, fmt, Logo, Sheet } from './ui'
+import { useState } from 'preact/hooks'
+import { cleanCode, COLORS, WELCOME_GIFT } from '../shared/protocol'
+import { recover, signup, toast } from './store'
+import { Avatar, Button, Logo, Sheet } from './ui'
 
 export function ColorPicker({ value, onChange }: { value: string; onChange: (c: string) => void }) {
   return (
@@ -16,14 +15,6 @@ export function ColorPicker({ value, onChange }: { value: string; onChange: (c: 
 }
 
 export function Welcome({ link }: { link: { kind: 't' | 'a'; code: string } | null }) {
-  const [on, setOn] = useState<Providers | null>(null)
-  const [ticket, setTicket] = useState<string | null>(null)
-  useEffect(() => {
-    let timer = 0
-    const ask = () => providers().then(setOn, () => (timer = window.setTimeout(ask, 2000)))
-    void ask()
-    return () => clearTimeout(timer)
-  }, [])
   const [name, setName] = useState('')
   const [color, setColor] = useState(() => COLORS[Math.floor(Math.random() * COLORS.length)]!)
   const [busy, setBusy] = useState(false)
@@ -42,21 +33,9 @@ export function Welcome({ link }: { link: { kind: 't' | 'a'; code: string } | nu
     }
   }
 
-  if (!on) return <div class="welcome wait-in"><Logo size={56} /></div>
-  const must = on.mail
-
   return (
     <div class="welcome">
-      {must && !ticket ? (
-        <div class="hello">
-          <Logo size={44} />
-          <h1>Entre dans la partie</h1>
-          <p class="muted">{fmt(START_CHIPS)} jetons t’attendent. Ce sont les mêmes partout : contre le bot, contre tes amis, sur tous tes téléphones.</p>
-          <Login onTicket={async (t) => { if ((await finish(t)) === 'fresh') setTicket(t) }} />
-          <button type="button" class="link" onClick={() => setRecovering(true)}>J’ai un code de secours</button>
-        </div>
-      ) : (
-      <form class="hello" onSubmit={(e) => { e.preventDefault(); void attempt(() => signup(name, color, invite, ticket ?? undefined)) }}>
+      <form class="hello" onSubmit={(e) => { e.preventDefault(); void attempt(() => signup(name, color, invite)) }}>
         <Logo size={44} />
         <h1>Comment on t’appelle à la table ?</h1>
         <label class="name-field">
@@ -77,9 +56,8 @@ export function Welcome({ link }: { link: { kind: 't' | 'a'; code: string } | nu
         <Button type="submit" class="big hot" busy={busy && !recovering} disabled={name.trim().length < 2}>
           {link?.kind === 't' ? 'Rejoindre la table' : 'Commencer'}
         </Button>
-        {!must && <button type="button" class="link" onClick={() => setRecovering(true)}>J’ai déjà un compte</button>}
+        <button type="button" class="link" onClick={() => setRecovering(true)}>J’ai déjà un compte</button>
       </form>
-      )}
       <p class="fine">Jetons fictifs uniquement. On ne gagne pas d’argent et on n’en dépense pas.</p>
       {recovering && (
         <Sheet title="Retrouver mon compte" onClose={() => setRecovering(false)}>

@@ -43,7 +43,6 @@ interface Account {
   nudge: Omit<NudgeState, 'chips' | 'wheel' | 'quizAt'>
   /** Adresse du site, exigée par les services de notification. */
   origin: string
-  logins: string[]
   room: string | null
   friends: Record<string, Person>
   incoming: Record<string, Person>
@@ -64,7 +63,6 @@ const fresh = () => ({
   subs: [],
   nudge: { seen: Date.now(), last: 0, sentToday: 0, ignored: 0, brokeSent: false },
   origin: '',
-  logins: [],
 })
 const MAX_SUBS = 5
 
@@ -82,12 +80,11 @@ export class Player extends DurableObject<Env> {
 
   // ————— Appelé par le Worker et par les tables —————
 
-  create(id: string, name: string, color: string, sponsor: Person | null = null, logins: string[] = []): string | null {
+  create(id: string, name: string, color: string, sponsor: Person | null = null): string | null {
     if (this.me) return null
     const secret = randomCode(16)
     this.me = {
       ...fresh(),
-      logins,
       id,
       secret,
       name,
@@ -106,18 +103,6 @@ export class Player extends DurableObject<Env> {
     }
     this.save()
     return secret
-  }
-
-  /** Réservé au Worker, une fois l'identité vérifiée par mail. */
-  credentials(): { id: string; secret: string } | null {
-    return this.me && { id: this.me.id, secret: this.me.secret }
-  }
-
-  linked(label: string): void {
-    if (!this.me || this.me.logins.includes(label)) return
-    this.me.logins.push(label)
-    this.save()
-    this.push()
   }
 
   login(secret: string): Person | null {
@@ -532,7 +517,6 @@ export class Player extends DurableObject<Env> {
         now: q && { i: q.i, right: q.right, cards: q.list[q.i]!.cards, up: q.list[q.i]!.up, moves: questionMoves(q.list[q.i]!) },
       },
       push: m.subs.length > 0,
-      logins: m.logins,
       referred: Object.keys(m.referrals).length,
       referrals: this.referralCount(),
       friends: list(m.friends),
