@@ -1,0 +1,100 @@
+import { useState } from 'preact/hooks'
+import { copy, logout, setPrefs, state, tell, useStore, type Prefs } from './store'
+import { Avatar, Button, ChipDot, Count, fmt, Icon, Sheet, Switch } from './ui'
+import { ColorPicker } from './welcome'
+
+const FELTS: { id: Prefs['felt']; label: string }[] = [
+  { id: 'vert', label: 'Vert' },
+  { id: 'bleu', label: 'Bleu' },
+  { id: 'bordeaux', label: 'Bordeaux' },
+  { id: 'ardoise', label: 'Ardoise' },
+]
+
+function EditSheet({ onClose }: { onClose: () => void }) {
+  const me = state.me!
+  const [name, setName] = useState(me.name)
+  const [color, setColor] = useState(me.color)
+  return (
+    <Sheet title="Modifier" onClose={onClose}>
+      <form class="sheet-body" onSubmit={(e) => { e.preventDefault(); if (tell({ t: 'profile', name, color })) onClose() }}>
+        <label class="name-field">
+          <Avatar p={{ name: name.trim() || '?', color }} size={52} />
+          <input value={name} maxLength={14} aria-label="Ton pseudo" autocorrect="off" spellcheck={false}
+            enterkeyhint="done" onInput={(e) => setName(e.currentTarget.value)} />
+        </label>
+        <ColorPicker value={color} onChange={setColor} />
+        <Button type="submit" class="big" disabled={name.trim().length < 2}>Enregistrer</Button>
+      </form>
+    </Sheet>
+  )
+}
+
+function BackupSheet({ onClose }: { onClose: () => void }) {
+  const { account } = useStore()
+  const [sure, setSure] = useState(false)
+  if (!account) return null
+  const code = `${account.id}${account.secret}`.match(/.{8}/g)!.join('-')
+  return (
+    <Sheet title="Code de secours" onClose={onClose}>
+      <div class="sheet-body">
+        <p class="muted">Il sert à retrouver ton compte sur un autre téléphone. Garde-le pour toi : avec lui, on peut jouer à ta place.</p>
+        <p class="field mono secret">{code}</p>
+        <Button class="big" onClick={() => copy(code, 'Code copié')}><Icon name="copy" size={20} /> Copier</Button>
+        <Button class={`big ${sure ? 'danger' : 'ghost'}`} onClick={() => (sure ? logout() : setSure(true))}>
+          {sure ? 'J’ai noté mon code, me déconnecter' : 'Se déconnecter de cet appareil'}
+        </Button>
+      </div>
+    </Sheet>
+  )
+}
+
+export function Profile() {
+  const { me, prefs } = useStore()
+  const [sheet, setSheet] = useState<'edit' | 'backup' | null>(null)
+  if (!me) return <h1 class="title">Profil</h1>
+  const { hands, wins, blackjacks, best } = me.stats
+  return (
+    <>
+      <h1 class="title">Profil</h1>
+      <button type="button" class="me-card" onClick={() => setSheet('edit')}>
+        <Avatar p={me} size={64} />
+        <span><b>{me.name}</b><span class="balance"><ChipDot /><Count value={me.chips} /></span></span>
+        <em>Modifier</em>
+      </button>
+      <dl class="stats">
+        <div><dt>Mains jouées</dt><dd>{fmt(hands)}</dd></div>
+        <div><dt>Gagnées</dt><dd>{hands ? `${Math.round((wins / hands) * 100)} %` : '–'}</dd></div>
+        <div><dt>Blackjacks</dt><dd>{fmt(blackjacks)}</dd></div>
+        <div><dt>Plus gros gain</dt><dd>{fmt(best)}</dd></div>
+      </dl>
+      <section class="block">
+        <h2>Le tapis</h2>
+        <div class="felts" role="radiogroup" aria-label="Couleur du tapis">
+          {FELTS.map((f) => (
+            <button key={f.id} type="button" role="radio" aria-checked={prefs.felt === f.id} onClick={() => setPrefs({ felt: f.id })}>
+              <i class="felt-sample" data-felt={f.id} />{f.label}
+            </button>
+          ))}
+        </div>
+      </section>
+      <section class="block">
+        <h2>Réglages</h2>
+        <ul class="list">
+          <li><span><b>Sons et vibrations</b></span><Switch label="Sons et vibrations" on={prefs.sound} onChange={(sound) => setPrefs({ sound })} /></li>
+          <li>
+            <span><b>Conseil pendant le jeu</b><small>Indique le meilleur coup selon les probabilités</small></span>
+            <Switch label="Conseil pendant le jeu" on={prefs.advice} onChange={(advice) => setPrefs({ advice })} />
+          </li>
+          <li class="tap">
+            <button type="button" onClick={() => setSheet('backup')}>
+              <span><b>Code de secours</b><small>Pour retrouver ton compte ailleurs</small></span><Icon name="chevron" size={18} />
+            </button>
+          </li>
+        </ul>
+      </section>
+      <p class="fine">Jetons fictifs, sans aucune valeur. Figures des cartes : Dmitry Fomin (domaine public).</p>
+      {sheet === 'edit' && <EditSheet onClose={() => setSheet(null)} />}
+      {sheet === 'backup' && <BackupSheet onClose={() => setSheet(null)} />}
+    </>
+  )
+}

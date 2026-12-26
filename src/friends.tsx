@@ -1,0 +1,124 @@
+import { useEffect, useState } from 'preact/hooks'
+import { cleanCode, type Person } from '../shared/protocol'
+import { copy, findRoom, share, tell, toast, useStore } from './store'
+import { Avatar, Button, ChipDot, CodeInput, fmt, Icon, Sheet } from './ui'
+
+function FriendSheet({ f, onClose }: { f: Person; onClose: () => void }) {
+  const [sure, setSure] = useState(false)
+  return (
+    <Sheet title={f.name} onClose={onClose}>
+      <div class="sheet-body center">
+        <Avatar p={f} size={84} dot={f.online} />
+        <p class="balance"><ChipDot />{fmt(f.chips)}</p>
+        {f.room && (
+          <Button class="big" onClick={() => findRoom(f.room!).catch((e: Error) => toast(e.message, 'error'))}>Rejoindre sa table</Button>
+        )}
+        <Button class={`big ${sure ? 'danger' : 'ghost'}`} onClick={() => {
+          if (!sure) return setSure(true)
+          tell({ t: 'remove', id: f.id })
+          onClose()
+        }}>
+          {sure ? 'Confirmer le retrait' : 'Retirer de mes amis'}
+        </Button>
+      </div>
+    </Sheet>
+  )
+}
+
+export function Friends() {
+  const { me, online } = useStore()
+  const [adding, setAdding] = useState(false)
+  const [open, setOpen] = useState<string | null>(null)
+  const [code, setCode] = useState('')
+  useEffect(() => void (online && tell({ t: 'refresh' })), [online])
+  if (!me) return <h1 class="title">Amis</h1>
+
+  const ranked = [...me.friends, { ...me, online: true, room: null }].sort((a, b) => b.chips - a.chips)
+  const selected = me.friends.find((f) => f.id === open)
+
+  return (
+    <>
+      <header class="title-bar">
+        <h1 class="title">Amis</h1>
+        <button type="button" class="round" aria-label="Ajouter un ami" onClick={() => setAdding(true)}><Icon name="plus" /></button>
+      </header>
+
+      <section class="mycode">
+        <div>
+          <small>Ton code ami</small>
+          <button type="button" class="mono" onClick={() => copy(me.id, 'Code copié')}>{me.id}</button>
+        </div>
+        <Button class="small" onClick={() => share(`Ajoute-moi sur Banco, mon code : ${me.id}`, `${location.origin}/a/${me.id}`)}>
+          <Icon name="share" size={18} /> Partager
+        </Button>
+      </section>
+
+      {!!me.incoming.length && (
+        <section class="block">
+          <h2>Demandes</h2>
+          <ul class="list">
+            {me.incoming.map((f) => (
+              <li key={f.id}>
+                <Avatar p={f} />
+                <span><b>{f.name}</b><small>veut jouer avec toi</small></span>
+                <button type="button" class="round" aria-label={`Refuser ${f.name}`} onClick={() => tell({ t: 'decline', id: f.id })}><Icon name="close" size={18} /></button>
+                <button type="button" class="round solid" aria-label={`Accepter ${f.name}`} onClick={() => tell({ t: 'accept', id: f.id })}><Icon name="check" size={20} /></button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section class="block">
+        <h2>Classement</h2>
+        <ol class="list ranked">
+          {ranked.map((f, i) => {
+            const mine = f.id === me.id
+            return (
+              <li key={f.id}>
+                <button type="button" disabled={mine} onClick={() => setOpen(f.id)}>
+                  <i class="rank">{i + 1}</i>
+                  <Avatar p={f} dot={f.online && !mine} />
+                  <span><b>{mine ? 'Toi' : f.name}</b>{!mine && <small>{f.room ? 'À une table' : f.online ? 'En ligne' : 'Hors ligne'}</small>}</span>
+                  <span class="balance small"><ChipDot />{fmt(f.chips)}</span>
+                </button>
+              </li>
+            )
+          })}
+        </ol>
+        {!me.friends.length && <p class="muted pad">Partage ton code, ou entre celui d’un ami avec le bouton +.</p>}
+      </section>
+
+      {!!me.outgoing.length && (
+        <section class="block">
+          <h2>En attente</h2>
+          <ul class="list">
+            {me.outgoing.map((f) => (
+              <li key={f.id}>
+                <Avatar p={f} />
+                <span><b>{f.name}</b><small>n’a pas encore répondu</small></span>
+                <Button class="small ghost" onClick={() => tell({ t: 'remove', id: f.id })}>Annuler</Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {adding && (
+        <Sheet title="Ajouter un ami" onClose={() => setAdding(false)}>
+          <form class="sheet-body" onSubmit={(e) => {
+            e.preventDefault()
+            if (code.length === 8 && tell({ t: 'add', id: code })) {
+              setAdding(false)
+              setCode('')
+            }
+          }}>
+            <CodeInput length={8} value={code} label="Code ami" onInput={(v) => setCode(cleanCode(v.replace(/^.*\/a\//i, ''), 8))} />
+            <Button type="submit" class="big" disabled={code.length < 8}>Envoyer la demande</Button>
+          </form>
+        </Sheet>
+      )}
+      {selected && <FriendSheet f={selected} onClose={() => setOpen(null)} />}
+    </>
+  )
+}
