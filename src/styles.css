@@ -627,13 +627,14 @@ h3 { font: 700 1.1rem/1.3 var(--display); }
 .open:not(.is-lost) .flash { animation: flash 700ms ease-out; }
 @keyframes flash { from { opacity: 0.95; } }
 
-.chest { position: absolute; left: 50%; top: 72%; width: min(62vw, 17rem); overflow: visible; transform: translate(-50%, -50%); animation: chest-in 700ms var(--spring) backwards, shake 1500ms linear; }
+.chest { position: absolute; left: 50%; top: 72%; width: min(62vw, 17rem); overflow: visible; transform: translate(-50%, -50%); animation: chest-in 700ms var(--spring) backwards; }
 @keyframes chest-in { from { opacity: 0; scale: 0.6; } }
-@keyframes shake {
-  0%, 26%, 50%, 68% { rotate: 0deg; translate: 0 0; }
-  29%, 54%, 71%, 80%, 88%, 95% { rotate: -5deg; translate: -4px -7px; }
-  33%, 58%, 75%, 84%, 92%, 98% { rotate: 5deg; translate: 4px -3px; }
-}
+.chest > g { transform-origin: 100px 140px; }
+/* Pendant l'attente, la lumière monte derrière le coffre. */
+.glow { position: absolute; left: 50%; top: 72%; width: 150vmin; height: 150vmin; margin: -75vmin; border-radius: 50%; background: radial-gradient(circle, rgb(255 205 90 / 0.85), rgb(255 150 20 / 0.28) 32%, #0000 66%); opacity: 0; transition: opacity 400ms ease; }
+.charging .glow { animation: charge var(--wait) cubic-bezier(0.5, 0, 0.9, 0.6) forwards; }
+.open .glow { animation: none; }
+@keyframes charge { from { opacity: 0; transform: scale(0.35); } to { opacity: 0.9; transform: scale(1); } }
 .lid { transform-origin: 100px 70px; transition: transform 520ms var(--spring); }
 .heap { opacity: 0; transition: opacity 120ms ease; }
 .open .heap { opacity: 1; }

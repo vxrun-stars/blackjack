@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { BOSS_WINS, hasBadge, type MatchView, type Person } from '../shared/protocol'
-import { buzz, play } from './sound'
+import { buzz, hushEntrance, play, playEntrance } from './sound'
 import { Button, calm } from './ui'
 
 const CROWN = 'M3 7.500l4.600 3.700L12 4l4.400 7.200L21 7.500 19.300 18H4.700zM4.900 19.300h14.200v1.900H4.900z'
@@ -103,6 +103,7 @@ function treasure(canvas: HTMLCanvasElement, from: number): () => void {
 
 const Chest = () => (
   <svg class="chest" viewBox="0 0 200 150" aria-hidden="true">
+    <g>
     <g class="heap">
       <path d="M24 28h152v52H24z" fill="#2a1503" />
       <path d="M30 80c4-20 18-22 26-30 10-10 20-4 30-14 10-9 22-6 30 3 9 9 20 4 30 14 8 8 20 10 24 27z" fill="#f2b32c" />
@@ -116,8 +117,26 @@ const Chest = () => (
     <path d="M18 76h164v9H18zM18 129h164v5a8 8 0 01-8 8H26a8 8 0 01-8-8zM44 76h15v66H44zM141 76h15v66h-15z" fill="#e2a021" />
     <path d="M84 70h32v26a8 8 0 01-8 8H92a8 8 0 01-8-8z" fill="#ffd968" />
     <path d="M100 79a5 5 0 012.600 9.200l1.600 8h-8.400l1.600-8A5 5 0 01100 79z" fill="#5b3204" />
+    </g>
   </svg>
 )
+
+/** Le coffre se débat, de plus en plus vite et de plus en plus fort, jusqu'à l'ouverture. */
+function tremble(el: Element, total: number): Animation {
+  const frames: Keyframe[] = [{ offset: 0, transform: 'none' }]
+  for (let t = Math.min(700, total * 0.2); t < total - 120; ) {
+    const p = t / total
+    const k = 0.35 + p * 0.95
+    const hit = (ms: number, transform: string) => frames.push({ offset: (t + ms) / total, transform })
+    hit(0, 'none')
+    hit(35, `translate(${-4 * k}px, ${-8 * k}px) rotate(${-5 * k}deg)`)
+    hit(75, `translate(${4 * k}px, ${-3 * k}px) rotate(${5 * k}deg)`)
+    hit(110, 'none')
+    t += 115 + (1 - p) ** 1.6 * total * 0.15
+  }
+  frames.push({ offset: 1, transform: 'none' })
+  return el.animate(frames, total)
+}
 
 export interface BossScene {
   kind: 'intro' | 'won' | 'lost'
@@ -144,26 +163,42 @@ export function BossEvent({ scene, onDone }: { scene: BossScene; onDone: () => v
   }
   useEffect(() => {
     const soft = calm()
-    const boom = kind === 'intro' && !soft ? 1500 : 250
     let stop = () => {}
+    let gone = false
+    let opened = false
+    let timers: number[] = []
     root.current!.focus({ preventScroll: true })
-    if (kind === 'intro' && !soft) {
-      play('rumble')
-      buzz([30, 120, 30, 120, 40, 90, 50, 60, 60])
+    /** Tout s'ouvre dans `wait` ms ; avec la musique, c'est l'instant du drop. */
+    const start = (wait: number, music: boolean) => {
+      if (kind === 'intro' && !soft) {
+        root.current!.style.setProperty('--wait', `${wait}ms`)
+        root.current!.classList.add('charging')
+        tremble(root.current!.querySelector('.chest > g')!, wait)
+        if (!music) play('rumble')
+      }
+      timers = [
+        window.setTimeout(() => {
+          opened = true
+          setOpen(true)
+          if (kind === 'lost') return play('lose')
+          play(music ? 'coins' : 'treasure')
+          buzz([90, 50, 60, 40, 120])
+          if (!soft) stop = treasure(canvas.current!, kind === 'intro' ? 0.72 : 0.45)
+        }, wait),
+        ...(kind === 'intro' ? [window.setTimeout(close, wait + 4900)] : []),
+      ]
     }
-    const timers = [
-      setTimeout(() => {
-        setOpen(true)
-        if (kind === 'lost') return play('lose')
-        play('treasure')
-        buzz([90, 50, 60, 40, 120])
-        if (!soft) stop = treasure(canvas.current!, kind === 'intro' ? 0.72 : 0.45)
-      }, boom),
-      ...(kind === 'intro' ? [setTimeout(close, soft ? 4200 : 6200)] : []),
-    ]
+    if (kind === 'intro')
+      void playEntrance(() => !gone && !leaving.current).then((drop) => {
+        if (!gone && !leaving.current) start(drop ?? (soft ? 250 : 1500), drop !== null)
+      })
+    else start(250, false)
     const key = (e: KeyboardEvent) => e.key === 'Escape' && close()
     addEventListener('keydown', key)
     return () => {
+      gone = true
+      // Passé avant le drop, le son s'arrête ; après, la musique finit en fondu sur la partie.
+      if (kind === 'intro' && !opened) hushEntrance()
       timers.forEach(clearTimeout)
       removeEventListener('keydown', key)
       stop()
@@ -181,6 +216,7 @@ export function BossEvent({ scene, onDone }: { scene: BossScene; onDone: () => v
     <div class={`boss-event is-${kind} ${open ? 'open' : ''} ${out ? 'out' : ''}`} ref={root} role="dialog" aria-modal="true" aria-label={`${words.top}, ${words.big}`} tabIndex={-1}
       onClick={kind === 'intro' ? close : undefined}>
       {kind !== 'lost' && <div class="rays" aria-hidden="true" />}
+      {kind === 'intro' && <i class="glow" aria-hidden="true" />}
       {kind === 'intro' && <Chest />}
       <canvas ref={canvas} aria-hidden="true" />
       <i class="flash" aria-hidden="true" />

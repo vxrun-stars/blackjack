@@ -81,7 +81,7 @@ function tone(at: number, dur: number, freq: number, vol: number) {
   }
 }
 
-type Sound = Take | 'win' | 'blackjack' | 'turn' | 'message' | 'notify' | 'rumble' | 'treasure'
+type Sound = Take | 'win' | 'blackjack' | 'turn' | 'message' | 'notify' | 'rumble' | 'treasure' | 'coins'
 
 /** Un coup sourd, dont la note tombe comme une grosse caisse. */
 function thud(at: number, dur: number, vol: number) {
@@ -147,6 +147,9 @@ export function play(s: Sound) {
         thud(t, 0.4, 0.35 + i * 0.07)
         take('chip', t)
       })
+    case 'coins':
+      for (let i = 0; i < 9; i++) take(i % 3 ? 'chip' : 'gain', 0.1 + i * 0.16)
+      return
     case 'treasure':
       thud(0, 1.1, 0.9)
       brass(0.05, 0.28, [262, 330, 392])
@@ -160,6 +163,47 @@ export function play(s: Sound) {
       take(s)
   }
 }
+
+/** L'entrée du boss : la voix, puis le drop de la musique à cet instant précis du fichier. */
+const DROP = 6.1
+let entrance: Promise<AudioBuffer> | null = null
+let stopEntrance: (() => void) | null = null
+
+/** Chargée en s'asseyant à une table, pour être prête quand le boss arrive. */
+export function loadEntrance() {
+  if (!ctx || entrance) return entrance
+  entrance = fetch('/sounds/boss.mp3')
+    .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('boss'))))
+    .then((b) => ctx!.decodeAudioData(b))
+  entrance.catch(() => (entrance = null))
+  return entrance
+}
+
+/** Lance l'entrée et rend le nombre de millisecondes avant le drop, ou null si le son ne peut pas partir. */
+export async function playEntrance(wanted: () => boolean): Promise<number | null> {
+  const audible = () => state.prefs.sound && ctx?.state === 'running' && !document.hidden
+  if (!audible()) return null
+  const late = new Promise<null>((r) => setTimeout(r, 3000, null))
+  const buffer = await Promise.race([loadEntrance(), late]).catch(() => null)
+  if (!buffer || !audible() || !wanted()) return null
+  const c = ctx!
+  const src = c.createBufferSource()
+  const g = c.createGain()
+  src.buffer = buffer
+  g.gain.value = 0.9
+  // Sans passer par le compresseur, qui écraserait le drop.
+  src.connect(g).connect(c.destination)
+  const t = c.currentTime + 0.05
+  src.start(t)
+  stopEntrance = () => {
+    g.gain.setTargetAtTime(0, c.currentTime, 0.12)
+    src.stop(c.currentTime + 0.8)
+    stopEntrance = null
+  }
+  src.onended = () => (stopEntrance = null)
+  return (0.05 + DROP + (c.outputLatency || 0)) * 1000
+}
+export const hushEntrance = () => stopEntrance?.()
 
 /** Petite vibration, sur les téléphones qui le permettent. */
 export const buzz = (ms: number | number[]) => {

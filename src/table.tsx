@@ -8,7 +8,7 @@ import {
 import { BossEvent, Name, Score, type BossScene } from './boss'
 import { Chip, forgetPlaces, PlayingCard, setChipOrigin, Stack, toChips } from './cards'
 import { burst, flyChips } from './fx'
-import { buzz, play } from './sound'
+import { buzz, hushEntrance, loadEntrance, play } from './sound'
 import { act, leaveRoom, set, setPrefs, share, tell, useStore } from './store'
 import { Avatar, BotIcon, Button, ChipDot, Count, fmt, Icon, Sheet } from './ui'
 
@@ -352,6 +352,10 @@ export function Table() {
 
   // Contre le boss : la grande entrée au premier match, puis la fin, une fois la dernière donne lue.
   const [scene, setScene] = useState<BossScene | null>(null)
+  useEffect(() => {
+    void loadEntrance()?.catch(() => {})
+    return hushEntrance
+  }, [])
   const match = t?.match
   const stage = (kind: BossScene['kind']) => {
     const nameOf = (id: string) => t!.seats.find((x) => x.id === id)?.name ?? ''
