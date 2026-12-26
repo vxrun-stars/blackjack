@@ -172,7 +172,7 @@ let stopEntrance: (() => void) | null = null
 /** Chargée en s'asseyant à une table, pour être prête quand le boss arrive. */
 export function loadEntrance() {
   if (!ctx || entrance) return entrance
-  entrance = fetch('/sounds/boss.mp3')
+  entrance = fetch('/sounds/boss-2.mp3')
     .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('boss'))))
     .then((b) => ctx!.decodeAudioData(b))
   entrance.catch(() => (entrance = null))
@@ -190,7 +190,6 @@ export async function playEntrance(wanted: () => boolean): Promise<number | null
   const src = c.createBufferSource()
   const g = c.createGain()
   src.buffer = buffer
-  g.gain.value = 0.9
   // Sans passer par le compresseur, qui écraserait le drop.
   src.connect(g).connect(c.destination)
   const t = c.currentTime + 0.05
